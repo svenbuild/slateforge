@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
+import { PlainLink } from './plainLink'
 import { ViewHeader, type ViewProps } from './ui'
 
 const SAVE_DELAY_MS = 400
@@ -275,7 +276,8 @@ export function TextEditor(props: {
 
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ link: { openOnClick: false } }),
+      StarterKit.configure({ link: false }),
+      PlainLink.configure({ openOnClick: false }),
       TaskList,
       TaskItem.configure({ nested: true }),
       // Columns can be made wider or narrower by dragging their edge.
