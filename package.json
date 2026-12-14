@@ -1,7 +1,7 @@
 {
   "name": "slateforge",
   "productName": "Slateforge",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Local-first desktop app for tasks and notes",
   "author": "Sven",
   "license": "GPL-3.0-only",
