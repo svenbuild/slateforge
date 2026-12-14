@@ -12,14 +12,22 @@ const roundTrip = (text: string): string => markdown.serialize(markdown.parse(te
 
 describe('links in Markdown', () => {
   it('keeps bare addresses as they are', () => {
-    expect(roundTrip('Mail Sven.Pache@example.com or see https://example.com and www.example.com today.')).toBe(
-      'Mail Sven.Pache@example.com or see https://example.com and www.example.com today.'
-    )
+    const text = 'Mail Sven.Pache@example.com or see https://example.com and www.example.com today.'
+    expect(roundTrip(text)).toBe(text)
   })
 
   it('keeps written links', () => {
-    expect(roundTrip('See [the docs](https://example.com) and [x](https://a.b "Title").')).toBe(
-      'See [the docs](https://example.com) and [x](https://a.b "Title").'
-    )
+    for (const text of [
+      'See [the docs](https://example.com) and [x](https://a.b "Title").',
+      'Mail [a@b.com](mailto:a@b.com) or [a@**b.com**](mailto:a@b.com).'
+    ]) {
+      expect(roundTrip(text)).toBe(text)
+    }
+  })
+
+  it('keeps the address of a bare link with escaped signs', () => {
+    const once = roundTrip('see https://example.com/a_b and a_b@b.com')
+    expect(once).toBe('see [https://example.com/a\\_b](https://example.com/a_b) and [a\\_b@b.com](mailto:a_b@b.com)')
+    expect(roundTrip(once)).toBe(once)
   })
 })
