@@ -252,6 +252,8 @@ export const TextEditor = memo(function TextEditor(props: {
 
   const markTouched = (): void => {
     touched.current = true
+    // What follows is a change of the user, also right after loading.
+    loading.current = false
   }
 
   // Writes unsaved changes. `blocking` is for a closing window, where an
