@@ -1,7 +1,9 @@
 // Searching like a user does: open the search window (it asks with an empty
-// text), then type a word letter by letter. Nothing is in memory at the start of a
-// run, because every run makes a new store. "Blocked" is the longest time the
-// app's main process could do nothing else.
+// text), then type a word letter by letter. The search has nothing in memory at
+// the start of a run, because every run makes a new store. The database and the
+// files are warm on both sides. "review" is found in so many entries that the
+// new search can stop early. "zebra" is nowhere, so it has to read every text.
+// "Blocked" is the longest time the app's main process could do nothing else.
 import { join } from 'node:path'
 import { fillDatabase } from './data.mjs'
 import { RUNS, addSample, loadModules, readArguments, report, tempFolder } from './lib.mjs'
@@ -63,7 +65,7 @@ for (let run = 0; run < RUNS + 1; run += 1) {
       const start = performance.now()
       store.search('')
       const results = letters.map((text) => store.search(text))
-      add(`all: open and type "${word}", no pauses`, performance.now() - start)
+      add(`all work: ${letters.length + 1} searches for "${word}"`, performance.now() - start)
       answers[side] = JSON.stringify(results)
       // "zebra" is nowhere, so after it every text has been read.
       if (word === 'zebra' && run > 0) addSample(memory, 'memory kept after the search', side, Math.max(0.001, mb() - empty))

@@ -31,11 +31,13 @@ function runCli(side, words) {
   return { time, output: result.stdout }
 }
 
-const order = (side) => {
+// The top level with the last entry at the front, so every place changes.
+const movedOrder = (side) => {
   const db = new DatabaseSync(join(folder, side, 'data', 'slateforge.db'))
-  const rows = db.prepare('SELECT id FROM items WHERE parent_id IS NULL ORDER BY position, id').all()
+  const rows = db.prepare('SELECT id FROM items WHERE parent_id IS NULL AND deleted_at IS NULL ORDER BY position, id').all()
   db.close()
-  return JSON.stringify(rows.map((row) => row.id))
+  const order = rows.map((row) => row.id)
+  return JSON.stringify([order.at(-1), ...order.slice(0, -1)])
 }
 const commands = {
   'node starts and does nothing': null,
@@ -44,7 +46,7 @@ const commands = {
   listItems: ['listItems'],
   search: ['search', 'kitchen paint'],
   createTask: ['createTask', String(ids.smallList), 'null', 'New task'],
-  setItemOrder: ['setItemOrder', 'null', order('before')]
+  setItemOrder: (side) => ['setItemOrder', 'null', movedOrder(side)]
 }
 
 const samples = {}
@@ -54,7 +56,7 @@ for (const [name, words] of Object.entries(commands)) {
     for (const side of run % 2 ? ['after', 'before'] : ['before', 'after']) {
       let time
       if (words) {
-        const result = runCli(side, words)
+        const result = runCli(side, typeof words === 'function' ? words(side) : words)
         time = result.time
         outputs[side] = result.output
       } else {

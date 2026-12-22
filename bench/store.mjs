@@ -41,7 +41,10 @@ const scenarios = {
   'due tasks for the overview': (store) => store.listDueTasks('2099-01-01'),
   'read the settings': (store) => store.getSettings(),
   'statistics': (store) => store.getStats(),
-  'change a task': (store, run) => store.updateTask(store.listTasks(ids.smallList)[0].id, { title: `Changed ${run}` }),
+  'change a task': {
+    prepare: (store, run) => [store.listTasks(ids.smallList)[0].id, run],
+    work: (store, [taskId, run]) => store.updateTask(taskId, { title: `Changed ${run}` })
+  },
   'add a task': (store, run) => store.createTask(ids.smallList, null, `New ${run}`),
   'move an entry on the top level': { prepare: (store) => lastToFront(inFolder(store, null)), work: (store, order) => store.setItemOrder(null, order) },
   'move an entry in the fullest folder': {
@@ -73,7 +76,7 @@ for (const [name, scenario] of Object.entries(scenarios)) {
     const results = {}
     for (const side of run % 2 ? ['after', 'before'] : ['before', 'after']) {
       const { store, modules } = sides[side]
-      const given = scenario.prepare ? scenario.prepare(store) : run
+      const given = scenario.prepare ? scenario.prepare(store, run) : run
       const start = performance.now()
       const result = work(store, given, modules)
       const time = performance.now() - start

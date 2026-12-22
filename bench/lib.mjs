@@ -12,7 +12,7 @@ export const RUNS = Number(process.env.RUNS ?? 12)
 
 export function readArguments() {
   const [before, after, size = 'large'] = process.argv.slice(2)
-  if (!before || !after) throw new Error('Usage: node bench/<name>.mjs <folder before> <folder after> [medium|large]')
+  if (!before || !after) throw new Error('Usage: node bench/<name>.mjs <folder before> <folder after> [medium|large|folded]')
   return { checkouts: { before: resolve(before), after: resolve(after) }, size }
 }
 
@@ -61,21 +61,27 @@ export function p95(values) {
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)]
 }
 
+// With few runs the 95th percentile is just the slowest run, so it is called that.
+const MANY = 20
+
 const round = (value) => (value >= 100 ? Math.round(value) : Number(value.toPrecision(3)))
 
 // `samples` is { name: { before: [...], after: [...] } }. Prints a table and
 // saves all values when RESULT names a file.
 export function report(title, samples, unit = 'ms') {
-  const rows = Object.entries(samples).map(([name, { before, after }]) => ({
-    name,
-    unit,
-    runs: before.length,
-    before: round(median(before)),
-    after: round(median(after)),
-    'before p95': round(p95(before)),
-    'after p95': round(p95(after)),
-    less: `${(100 * (1 - median(after) / median(before))).toFixed(1)} %`
-  }))
+  const rows = Object.entries(samples).map(([name, { before, after }]) => {
+    const slow = before.length < MANY ? 'slowest' : 'p95'
+    return {
+      name,
+      unit,
+      runs: before.length,
+      before: round(median(before)),
+      after: round(median(after)),
+      [`before ${slow}`]: round(p95(before)),
+      [`after ${slow}`]: round(p95(after)),
+      less: `${(100 * (1 - median(after) / median(before))).toFixed(1)} %`
+    }
+  })
   console.log(`\n${title}`)
   console.table(rows)
   if (process.env.RESULT) {

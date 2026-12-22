@@ -1,7 +1,7 @@
 // The user interface in a browser without a window (chrome-headless-shell).
 // The app is served by its own web server, like with "Open in browser".
 // CHROME names the program. No window is opened and Electron is not started.
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { fillDatabase } from './data.mjs'
@@ -43,12 +43,15 @@ async function startSide(side, checkout) {
   const nextWeek = new Date()
   nextWeek.setDate(nextWeek.getDate() + 7)
   const rows = {
-    sidebar: items.length + items.filter((item) => item.pinned).length,
+    sidebar: modules.logic.treeRows(items).length + items.filter((item) => item.pinned).length,
     list: store.listTasks(ids.bigList).length,
     trash: store.listTrash().length,
     overview: () => store.listDueTasks(modules.logic.todayIso(nextWeek)).length + items.filter((item) => item.type === 'board' || item.type === 'list').length
   }
-  return { ids, db, store, server, rows, change: () => (changes += 1) }
+  // Another program saves something, so nothing that is kept in memory is valid any more.
+  const other = modules.openDatabase(join(folder, side, 'slateforge.db'))
+  const forget = () => other.exec("UPDATE settings SET value = value")
+  return { ids, db, store, server, rows, forget, other, change: () => (changes += 1) }
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME, headless: true })
@@ -63,6 +66,14 @@ for (const [side, checkout] of Object.entries(checkouts)) {
   const cdp = await context.newCDPSession(page)
   await cdp.send('Performance.enable')
   await page.addInitScript(() => {
+    // Counts the answers of the search, to know when the last one is there.
+    window.answers = 0
+    const originalFetch = window.fetch
+    window.fetch = async (address, ...rest) => {
+      const response = await originalFetch(address, ...rest)
+      if (address === '/api/search') response.clone().text().then(() => setTimeout(() => (window.answers += 1)))
+      return response
+    }
     // Time from now until `done` holds and the result is on the screen.
     window.untilPainted = async (act, done = () => true) => {
       const start = performance.now()
@@ -91,6 +102,8 @@ for (const [side, checkout] of Object.entries(checkouts)) {
         window.addEventListener('keydown', () => window.untilPainted(null, done).then(go), { once: true, capture: true })
       )
   })
+  const laterParts = readdirSync(join(checkout, 'out/renderer/assets')).some((name) => name.startsWith('TextEditor'))
+  await page.addInitScript((later) => void (window.hasLaterParts = later), laterParts)
   sides[side] = { ...running, page, cdp, address: running.server.address(running.ids.smallList) }
 }
 
@@ -131,7 +144,14 @@ const scenarios = {
         return { ...found, now: performance.now() }
       }, rows.sidebar)
       const end = performance.now() - start
-      return { 'screen full': end - (times['all rows'] - times['screen full']), 'all rows': end }
+      // The text editor belongs to the program as well. It loads last.
+      const editor = await page.evaluate(async () => {
+        const start = performance.now()
+        const loaded = () => performance.getEntriesByType('resource').some((entry) => entry.name.includes('TextEditor') && entry.responseEnd > 0)
+        while (!loaded() && performance.now() - start < 3000 && window.hasLaterParts) await new Promise((go) => setTimeout(go, 5))
+        return performance.now() - start
+      })
+      return { 'screen full': end - (times['all rows'] - times['screen full']), 'all rows': end, 'all rows and the text editor': end + editor }
     }
   },
   'open a small list': {
@@ -163,8 +183,14 @@ const scenarios = {
     after: ({ page }) => page.keyboard.press('Escape')
   },
   'search: type "review", until the last results show': {
-    before: ({ page }) => page.keyboard.press('Control+k'),
-    act: ({ page }) => press(page, 'review', "document.querySelector('.search-name mark')?.textContent.toLowerCase() === 'review'"),
+    before: async ({ page, forget }) => {
+      // Every run starts without texts in memory. The window is open for a moment before the typing starts.
+      forget()
+      await page.keyboard.press('Control+k')
+      await page.waitForTimeout(300)
+      await page.evaluate(() => void (window.answers = 0))
+    },
+    act: ({ page }) => press(page, 'review', "window.answers === 6 && document.querySelector('.search-name mark')"),
     after: ({ page }) => page.keyboard.press('Escape')
   },
   'open the overview': {
@@ -218,6 +244,17 @@ const scenarios = {
   'open a Markdown file with 60 tables': {
     before: ({ page }) => open(page, 'Small list', '.task-row'),
     act: ({ page }) => open(page, 'Report file', '.note-content td')
+  },
+  'delete an entry': {
+    before: async (target) => {
+      await open(target.page, 'Small list', '.task-row')
+      target.store.createItem('note', 'Short life', null)
+      target.change()
+      await target.page.waitForFunction(() => window.row('Short life'))
+      await target.page.evaluate(() => window.row('Short life').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })))
+      await target.page.waitForSelector('.item-menu .danger')
+    },
+    act: ({ page }) => page.evaluate(() => window.untilPainted(() => document.querySelector('.item-menu .danger').click(), () => !window.row('Short life')))
   },
   'open the trash': {
     before: ({ page }) => open(page, 'Small list', '.task-row'),
@@ -308,6 +345,14 @@ process.on('uncaughtException', (error) => {
 const only = process.env.ONLY?.split(',')
 const times = {}
 const busy = {}
+// What is in the page after loading. These numbers do not depend on the computer.
+const sizes = {}
+async function measureSize(side, { page, cdp }) {
+  await cdp.send('HeapProfiler.collectGarbage')
+  const { metrics } = await cdp.send('Performance.getMetrics')
+  addSample(sizes, 'elements on the page', side, await page.evaluate(() => document.querySelectorAll('*').length))
+  addSample(sizes, 'memory of the scripts in MB', side, metrics.find((metric) => metric.name === 'JSHeapUsedSize').value / 1e6)
+}
 for (const side of Object.values(sides)) {
   await side.page.goto(side.address)
   await side.page.waitForSelector('.task-row')
@@ -324,14 +369,17 @@ for (const [name, scenario] of Object.entries(scenarios)) {
       const taskTime = async () => (await target.cdp.send('Performance.getMetrics')).metrics.find((metric) => metric.name === 'TaskDuration').value * 1000
       const startBusy = await taskTime()
       const time = await scenario.act(target, run)
+      // For loading, everything the page did until it came to rest.
+      if (name === 'load the app') await target.page.waitForTimeout(500)
       const endBusy = await taskTime()
       await scenario.after?.(target)
       await settle(target.page)
       if (run === 0) continue
+      if (name === 'load the app') await measureSize(side, target)
       if (typeof time === 'number') addSample(times, name, side, time)
       else for (const [part, value] of Object.entries(time)) addSample(times, `${name}: ${part}`, side, value)
-      // A new page starts counting at zero, so its load has no such value.
-      if (!name.startsWith('load')) addSample(busy, name, side, endBusy - startBusy)
+      // A new page starts counting at zero.
+      addSample(busy, name, side, name === 'load the app' ? endBusy : endBusy - startBusy)
     }
   }
 }
@@ -339,9 +387,12 @@ const result = process.env.RESULT
 report(`Until the result is on the screen, ${size} data`, times)
 if (result) process.env.RESULT = result.replace('.json', '-busy.json')
 report(`Work of the browser's main thread, ${size} data`, busy)
+if (result) process.env.RESULT = result.replace('.json', '-sizes.json')
+if (Object.keys(sizes).length > 0) report(`After loading the app, ${size} data`, sizes, '')
 await browser.close()
-for (const { server, db } of Object.values(sides)) {
+for (const { server, db, other } of Object.values(sides)) {
   server.close()
+  other.close()
   db.close()
 }
 process.exit(0)

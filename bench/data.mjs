@@ -9,6 +9,8 @@ export const SIZES = {
   // Someone whose scripts and agents have filled it for years.
   large: { folders: 300, boards: 300, lists: 400, notes: 1000, pages: 1000, tasks: 20000, bigTasks: 1000, trash: 1500 }
 }
+// As much as in "large", but all folders except the first one are closed.
+SIZES.folded = { ...SIZES.large, folded: true }
 
 export function randomFrom(seed) {
   let state = seed >>> 0
@@ -170,6 +172,7 @@ export function fillDatabase(db, sizeName, seed = 42) {
   const report = addItem(null, 'note', 'Report with tables', 1)
   const markdown = makeReport(random, 60)
   note.run(report, JSON.stringify({ markdown }), markdown)
+  if (size.folded) db.prepare("UPDATE items SET collapsed = 1 WHERE type = 'folder' AND id <> ?").run(folders[0].id)
   // Things that were deleted one by one over the time.
   const trashItem = db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?')
   for (let i = 0; i < size.trash; i += 1) trashItem.run(nextTime(), addItem(null, 'list', `Deleted ${i} ${makeText(random, 3)}`))
