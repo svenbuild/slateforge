@@ -67,7 +67,8 @@ async function drag(page, from, to, part = 0.5, steps = 6) {
   await page.mouse.move(a.x + 66, a.y + a.height / 2 + 6, { steps: 3 })
   await page.mouse.move(b.x + 60, b.y + b.height * part, { steps })
   await page.waitForTimeout(120)
-  const during = await snapshot(page)
+  // Without the notice of an earlier step, which goes away by itself just now or not.
+  const during = (await snapshot(page)).replace(/<div class="toast" role="status">.*?<\/div>/, '')
   await page.mouse.up()
   await page.waitForTimeout(350)
   return during
