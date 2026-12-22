@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createStore, openDatabase, type Store } from '../src/main/db'
+import { makeSnippet } from '../src/shared/logic'
 import type { ItemType } from '../src/shared/types'
 
 const QUERIES = ['garden', 'plan', 'GARDEN plan', 'ä', 'k', 'zebra', '&']
@@ -88,6 +89,46 @@ describe('texts that the search keeps', () => {
       tool.close()
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('cuts the same piece out of a long text as out of a short one', () => {
+    const store = createStore(openDatabase(':memory:'))
+    const random = randomNumbers(3)
+    const parts = ['garden', 'plan', 'Ärger', ' ', '  ', '\n', '\n\n', '\t', ' '.repeat(500), 'x'.repeat(300), 'R&D (new)', 'a+b']
+    const note = store.createItem('note', 'Note', null)
+    let cut = 0
+    for (let step = 0; step < 400; step += 1) {
+      const text = Array.from({ length: 1 + random(60) }, () => parts[random(parts.length)]).join('') + (random(20) === 0 ? 'İ' : '')
+      store.setNoteMarkdown(note.id, text)
+      for (const query of ['garden', 'garden plan', 'plan\ngarden', 'ärger', '(new)', 'a+b', 'n p', 'x']) {
+        const matches = text.toLowerCase().includes(query.toLowerCase())
+        const expected = matches ? [makeSnippet(text, query)] : []
+        expect(store.search(query).map((result) => result.snippet)).toEqual(expected)
+        if (expected[0]?.before.startsWith('…')) cut += 1
+      }
+    }
+    expect(cut).toBeGreaterThan(100)
+  })
+
+  it('gives the same results while it still reads ahead', async () => {
+    const db = openDatabase(':memory:')
+    const store = createStore(db)
+    const list = store.createItem('list', 'Tasks', null)
+    for (let i = 0; i < 2500; i += 1) store.createTask(list.id, null, `Task ${i}`)
+    for (let i = 0; i < 300; i += 1) store.createNote(`Note ${i}`, null, `text ${i} `.repeat(300))
+    const expected = createStore(db).search('text 7')
+    expect(expected.length).toBeGreaterThan(5)
+    for (let turns = 0; turns < 12; turns += 1) {
+      const fresh = createStore(db)
+      expect(fresh.search('')).toEqual([])
+      for (let turn = 0; turn < turns; turn += 1) await new Promise((done) => setImmediate(done))
+      expect(fresh.search('text 7')).toEqual(expected)
+      expect(fresh.search('task 24')).toHaveLength(25)
+      fresh.search('')
+    }
+    // Closing the file while it reads ahead does no harm.
+    db.close()
+    await new Promise((done) => setTimeout(done, 20))
   })
 
   it('shows at most 25 entries and 25 tasks, titles first', () => {

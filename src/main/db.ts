@@ -685,8 +685,8 @@ export function createStore(db: DatabaseSync): Store {
 
     search(rawQuery) {
       const query = text(rawQuery, MAX_TITLE).trim()
-      // The search window starts with an empty text. That is the moment to read
-      // everything, so the first letter does not have to wait for it.
+      // The search window starts with an empty text. That is the moment to start
+      // reading, so the first letter does not have to wait for everything.
       if (query === '') {
         search.prepare()
         return []

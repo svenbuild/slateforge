@@ -1,7 +1,6 @@
 // Commands of the store, called directly: what the app window waits for.
 import { copyFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
 import { fillDatabase } from './data.mjs'
 import { RUNS, addSample, loadModules, readArguments, report, tempFolder } from './lib.mjs'
 
@@ -24,9 +23,11 @@ for (const [side, checkout] of Object.entries(checkouts)) {
 }
 
 const items = sides.before.store.listItems()
-const topLevel = items.filter((item) => item.parentId === null).map((item) => item.id)
 const byFolder = Map.groupBy(items, (item) => item.parentId)
 const fullest = [...byFolder].filter(([parent]) => parent !== null).sort((a, b) => b[1].length - a[1].length)[0]
+// Drops the last one at the front, so every place in the order changes.
+const lastToFront = (ids) => [ids.at(-1), ...ids.slice(0, -1)]
+const inFolder = (store, parentId) => store.listItems().filter((item) => item.parentId === parentId).map((item) => item.id)
 const words = ['r', 're', 'rev', 'revi', 'revie', 'review']
 
 const scenarios = {
@@ -42,9 +43,15 @@ const scenarios = {
   'statistics': (store) => store.getStats(),
   'change a task': (store, run) => store.updateTask(store.listTasks(ids.smallList)[0].id, { title: `Changed ${run}` }),
   'add a task': (store, run) => store.createTask(ids.smallList, null, `New ${run}`),
-  'reorder the top level': (store) => store.setItemOrder(null, topLevel),
-  'reorder the fullest folder': (store) => store.setItemOrder(fullest[0], fullest[1].map((item) => item.id)),
-  'reorder a big list': (store) => store.setTaskOrder(ids.bigList, null, store.listTasks(ids.bigList).map((task) => task.id)),
+  'move an entry on the top level': { prepare: (store) => lastToFront(inFolder(store, null)), work: (store, order) => store.setItemOrder(null, order) },
+  'move an entry in the fullest folder': {
+    prepare: (store) => lastToFront(inFolder(store, fullest[0])),
+    work: (store, order) => store.setItemOrder(fullest[0], order)
+  },
+  'move a task in a big list': {
+    prepare: (store) => lastToFront(store.listTasks(ids.bigList).map((task) => task.id)),
+    work: (store, order) => store.setTaskOrder(ids.bigList, null, order)
+  },
   'search: type "review" (6 searches)': (store) => words.map((word) => store.search(word)),
   'search: one word': (store) => store.search('kitchen paint'),
   'search: no match': (store) => store.search('zebra crossing'),
@@ -59,16 +66,18 @@ const scenarios = {
 const only = process.env.ONLY
 const samples = {}
 let different = 0
-for (const [name, work] of Object.entries(scenarios)) {
+for (const [name, scenario] of Object.entries(scenarios)) {
+  const work = scenario.work ?? scenario
   if (only && !name.includes(only)) continue
   for (let run = 0; run < RUNS + 1; run += 1) {
     const results = {}
     for (const side of run % 2 ? ['after', 'before'] : ['before', 'after']) {
       const { store, modules } = sides[side]
+      const given = scenario.prepare ? scenario.prepare(store) : run
       const start = performance.now()
-      const result = work(store, run, modules)
+      const result = work(store, given, modules)
       const time = performance.now() - start
-      results[side] = JSON.stringify(result)
+      results[side] = JSON.stringify(result ?? store.listItems())
       // The first run warms up both sides.
       if (run > 0) addSample(samples, name, side, time)
       else if (process.env.FIRST) addSample(samples, `${name} (first time)`, side, time)
