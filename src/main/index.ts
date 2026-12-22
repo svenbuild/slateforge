@@ -183,14 +183,17 @@ function start(): void {
   }
   let webServer: Promise<WebServer> | undefined
 
+  const readTitle = db.prepare('SELECT title FROM items WHERE id = ?')
   // The document for a viewer frame: "page/<id>" or "file/<id>/<path in its folder>".
   const view = async (path: string): Promise<ViewResult> => {
     const [kind, idText, ...rest] = path.split('/')
     const itemId = Number(idText)
     try {
       if (kind === 'page') {
-        const title = store.listItems().find((item) => item.id === itemId)?.title ?? ''
-        return { status: 200, type: 'text/html; charset=utf-8', body: pageDocument(title, store.getPage(itemId)), policy: PAGE_POLICY }
+        // Throws when there is no such page, or when it is in the trash.
+        const html = store.getPage(itemId)
+        const title = String(readTitle.get(itemId)?.title ?? '')
+        return { status: 200, type: 'text/html; charset=utf-8', body: pageDocument(title, html), policy: PAGE_POLICY }
       }
       if (kind === 'file') return await viewFile(store.getFilePath(itemId), rest.map(decodeURIComponent).join('/'))
     } catch {

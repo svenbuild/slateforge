@@ -90,11 +90,15 @@ export function App() {
   }, [openItem])
 
   // The first entry is on the screen: now the editor can load, so the first
-  // note does not have to wait for it.
+  // note does not have to wait for it. The question about updates loads much
+  // code in the main process, so it also waits until here.
   const started = items !== null
   useEffect(() => {
     if (!started) return
-    const waiting = window.requestIdleCallback(() => void loadTextEditor().catch(() => {}))
+    const waiting = window.requestIdleCallback(() => {
+      void loadTextEditor().catch(() => {})
+      void api.updates?.getState().then(setUpdateState)
+    })
     return () => window.cancelIdleCallback(waiting)
   }, [started])
 
@@ -103,9 +107,7 @@ export function App() {
   // Update notices come only from the installed app window.
   useEffect(() => {
     if (!api.updates) return
-    const unsubscribe = api.updates.onChange(setUpdateState)
-    void api.updates.getState().then(setUpdateState)
-    return unsubscribe
+    return api.updates.onChange(setUpdateState)
   }, [])
 
   useEffect(() => {
