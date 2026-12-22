@@ -51,6 +51,9 @@ export function App() {
   const itemsRef = useRef<Item[]>([])
   itemsRef.current = items ?? []
 
+  // Shows freshly loaded entries. Only those that changed are drawn again.
+  const showItems = useCallback((loaded: Item[]) => setItems((current) => reuseRows(current ?? [], loaded)), [])
+
   const updateItem = useCallback((id: number, patch: ItemPatch) => {
     setItems((current) => (current ?? []).map((item) => (item.id === id ? { ...item, ...patch } : item)))
     api.updateItem(id, patch)
@@ -119,7 +122,7 @@ export function App() {
         // Items and views change together, so a view of a deleted entry closes
         // before it would try to load again.
         api.listItems().then((loaded) => {
-          setItems((current) => reuseRows(current ?? [], loaded))
+          showItems(loaded)
           setVersion((current) => current + 1)
         })
       }),
@@ -132,7 +135,7 @@ export function App() {
       console.error(event.reason)
       const reason = event.reason instanceof Error ? cleanMessage(event.reason.message) : 'Something went wrong.'
       setToast({ text: `${reason} The data was loaded again.`, canUndo: false })
-      api.listItems().then(setItems, () => {})
+      api.listItems().then(showItems, () => {})
       setVersion((current) => current + 1)
     }
     window.addEventListener('unhandledrejection', onFailure)
@@ -149,7 +152,7 @@ export function App() {
     if (!last) return
     await api.restore(last.kind, last.id)
     const loaded = await api.listItems()
-    setItems(loaded)
+    showItems(loaded)
     setVersion((current) => current + 1)
     const restored = loaded.find((item) => last.kind === 'item' && item.id === last.id)
     if (restored && restored.type !== 'folder') openItem(restored.id, null, loaded)
@@ -260,7 +263,7 @@ export function App() {
     setFolderToDelete(null)
     await api.deleteItem(item.id, keepContent)
     const loaded = await api.listItems()
-    setItems(loaded)
+    showItems(loaded)
     // The open entry may have been deleted, alone or together with its folder.
     setView((current) =>
       current.kind === 'item' && !loaded.some((other) => other.id === current.id) ? { kind: 'overview' } : current
@@ -280,7 +283,7 @@ export function App() {
   const onTrashChanged = async (): Promise<void> => {
     undoStack.current = []
     setToast(null)
-    setItems(await api.listItems())
+    showItems(await api.listItems())
     setVersion((current) => current + 1)
   }
 
