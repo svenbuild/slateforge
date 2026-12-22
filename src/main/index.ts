@@ -3,10 +3,9 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import iconPath from '../../build/icon.ico?asset'
 import { PAGE_POLICY, pageDocument } from '../shared/page'
-import { API_METHODS, UPDATE_METHODS, type Api, type Theme } from '../shared/types'
+import { API_METHODS, UPDATE_METHODS, type Api, type Theme, type UpdateApi } from '../shared/types'
 import { createStore, openDatabase } from './db'
 import { fileInfo, NOT_FOUND, readForEditor, viewFile, writeText, type ViewResult } from './files'
-import { createUpdates } from './updates'
 import { watchData } from './watch'
 import { startWebServer, type WebServer } from './web'
 
@@ -234,14 +233,17 @@ function start(): void {
       return run(method, args)
     })
   }
-  // Updates only for the installed app, not when it runs from source.
-  const updates = app.isPackaged
-    ? createUpdates(app.getVersion(), store, (state) => mainWindow?.webContents.send('updates:changed', state))
-    : null
+  // Updates only for the installed app, not when it runs from source. Their
+  // code is most of the main program, so it only loads once the window asks.
+  let updates: Promise<UpdateApi> | undefined
+  const loadUpdates = (): Promise<UpdateApi> =>
+    (updates ??= import('./updates').then(({ createUpdates }) =>
+      createUpdates(app.getVersion(), store, (state) => mainWindow?.webContents.send('updates:changed', state))
+    ))
   for (const method of UPDATE_METHODS) {
-    ipcMain.handle(`updates:${method}`, (event, ...args) => {
+    ipcMain.handle(`updates:${method}`, async (event, ...args) => {
       checkSender(event.sender)
-      return updates ? (updates[method] as (...values: unknown[]) => unknown)(...args) : null
+      return app.isPackaged ? ((await loadUpdates())[method] as (...values: unknown[]) => unknown)(...args) : null
     })
   }
   // Used while the window closes, when an async call could get lost. Only
