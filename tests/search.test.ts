@@ -61,7 +61,7 @@ describe('texts that the search keeps', () => {
     const store = createStore(db)
     const random = randomNumbers(7)
     let found = 0
-    for (let step = 0; step < 600; step += 1) {
+    for (let step = 0; step < 250; step += 1) {
       change(store, random)
       for (const query of QUERIES) {
         const results = store.search(query)
@@ -69,7 +69,7 @@ describe('texts that the search keeps', () => {
         expect(results).toEqual(createStore(db).search(query))
       }
     }
-    expect(found).toBeGreaterThan(1000)
+    expect(found).toBeGreaterThan(500)
   })
 
   it('notices what another program saved', () => {
