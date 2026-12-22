@@ -315,14 +315,29 @@ const first = Math.max(0, names.indexOf(process.env.FROM))
 const last = names.includes(process.env.TO) ? names.indexOf(process.env.TO) : names.length - 1
 for (const name of names.slice(first, last + 1)) {
   const step = steps[name]
-  const views = await Promise.all(
-    sides.map(async (target) => {
-      const during = await step(target)
-      // Until nothing moves any more.
-      await target.page.waitForTimeout(250)
-      return { during: typeof during === 'string' ? during : '', html: await snapshot(target.page), data: dataOf(target), picture: await target.page.screenshot({ animations: 'disabled', caret: 'hide' }) }
-    })
-  )
+  const during = await Promise.all(sides.map((target) => step(target)))
+  // Until nothing moves any more.
+  await Promise.all(sides.map(({ page }) => page.waitForTimeout(250)))
+  const notice = (page) => page.evaluate(() => document.querySelector('.toast')?.textContent ?? '')
+  const look = () =>
+    Promise.all(
+      sides.map(async (target, side) => ({
+        noticeBefore: await notice(target.page),
+        during: typeof during[side] === 'string' ? during[side] : '',
+        html: await snapshot(target.page),
+        data: dataOf(target),
+        picture: await target.page.screenshot({ animations: 'disabled', caret: 'hide' }),
+        noticeAfter: await notice(target.page)
+      }))
+    )
+  let views = await look()
+  // The notice at the bottom goes away by itself. When that happens just now,
+  // both sides are looked at once more.
+  if (new Set(views.flatMap((view) => [view.noticeBefore, view.noticeAfter])).size > 1) {
+    console.log(`"${name}": the notice went away during the look, looking again`)
+    await Promise.all(sides.map(({ page }) => page.waitForTimeout(500)))
+    views = await look()
+  }
   for (const part of ['during', 'html', 'data', 'picture']) {
     const [a, b] = views.map((view) => view[part])
     compared += 1
