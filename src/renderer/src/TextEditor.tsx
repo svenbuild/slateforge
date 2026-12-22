@@ -19,6 +19,7 @@ import {
   Strikethrough,
   type LucideIcon
 } from 'lucide-react'
+import { Marked, type marked } from 'marked'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PlainLink } from './plainLink'
 
@@ -155,6 +156,13 @@ function columnWidths(editor: Editor): number[][] {
 function fixColumnWidths(editor: Editor, remembered: number[][]): void {
   const { state, view } = editor
   const change = state.tr
+  let missing = false
+  state.doc.descendants((node) => {
+    if (['tableCell', 'tableHeader'].includes(node.type.name) && !node.attrs.colwidth) missing = true
+    return !missing
+  })
+  if (!missing) return
+
   const elements: (HTMLTableElement | null | undefined)[] = []
   state.doc.descendants((node, position) => {
     if (node.type.name !== 'table') return true
@@ -284,6 +292,10 @@ export const TextEditor = memo(function TextEditor(props: {
     })
   }
 
+  // A Markdown reader of its own. By default all editors share one, each adds
+  // its rules to it and never takes them away. Reading then became slower with
+  // every note that was opened.
+  const [reader] = useState(() => new Marked() as unknown as typeof marked)
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ link: false }),
@@ -293,7 +305,7 @@ export const TextEditor = memo(function TextEditor(props: {
       // Columns can be made wider or narrower by dragging their edge.
       TableKit.configure({ table: { resizable: true, cellMinWidth: 60, handleWidth: 8 } }),
       Placeholder.configure({ placeholder: 'Write something… Try "# " for a heading, "- " for a list or "[ ] " for a checklist.' }),
-      Markdown
+      Markdown.configure({ marked: reader })
     ],
     content: initial ?? '',
     ...(typeof initial === 'string' ? { contentType: 'markdown' as const } : {}),
