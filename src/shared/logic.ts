@@ -1,4 +1,4 @@
-import type { Item, Priority, Snippet, SortMode, Task, UpdateStatus } from './types'
+import type { Item, Priority, Progress, Snippet, SortMode, Task, UpdateStatus } from './types'
 
 // Returns a new id list with `id` placed at `toIndex`. Works for moves inside a
 // list and for inserting an id that is not in the list yet.
@@ -38,6 +38,16 @@ export function placeRow<T extends { id: number }, K extends keyof T>(
   return rest
 }
 
+// Freshly loaded rows, but with the old object for every row that is still the
+// same. The screen then only draws the rows that really changed.
+export function reuseRows<T extends { id: number }>(old: readonly T[], loaded: readonly T[]): T[] {
+  const oldOf = new Map(old.map((row) => [row.id, row]))
+  return loaded.map((row) => {
+    const before = oldOf.get(row.id)
+    return before && (Object.keys(row) as (keyof T)[]).every((key) => row[key] === before[key]) ? before : row
+  })
+}
+
 // ---- sidebar tree ----
 
 export interface TreeRow {
@@ -45,19 +55,58 @@ export interface TreeRow {
   depth: number
 }
 
+// The items of every folder, in their order. The top level is under null.
+function childrenByFolder(items: readonly Item[]): Map<number | null, Item[]> {
+  const children = new Map<number | null, Item[]>()
+  for (const item of items) {
+    const siblings = children.get(item.parentId)
+    if (siblings) siblings.push(item)
+    else children.set(item.parentId, [item])
+  }
+  return children
+}
+
 // The sidebar as a flat list from top to bottom. The content of collapsed
 // folders is left out.
-export function treeRows(items: readonly Item[], parentId: number | null = null, depth = 0): TreeRow[] {
-  return items
-    .filter((item) => item.parentId === parentId)
-    .flatMap((item) => [{ item, depth }, ...(item.collapsed ? [] : treeRows(items, item.id, depth + 1))])
+export function treeRows(items: readonly Item[]): TreeRow[] {
+  const children = childrenByFolder(items)
+  const rows: TreeRow[] = []
+  const add = (parentId: number | null, depth: number): void => {
+    for (const item of children.get(parentId) ?? []) {
+      rows.push({ item, depth })
+      if (!item.collapsed) add(item.id, depth + 1)
+    }
+  }
+  add(null, 0)
+  return rows
 }
 
 // Everything inside a folder, on all levels.
 export function descendantIds(items: readonly Item[], id: number): number[] {
-  return items
-    .filter((item) => item.parentId === id)
-    .flatMap((child) => [child.id, ...descendantIds(items, child.id)])
+  const children = childrenByFolder(items)
+  const ids: number[] = []
+  const add = (parentId: number): void => {
+    for (const child of children.get(parentId) ?? []) {
+      ids.push(child.id)
+      add(child.id)
+    }
+  }
+  add(id)
+  return ids
+}
+
+// Open tasks of every entry that has some. A folder counts everything inside it.
+export function openTaskCounts(items: readonly Item[], progress: readonly Progress[]): Map<number, number> {
+  const itemOf = new Map(items.map((item) => [item.id, item]))
+  const counts = new Map<number, number>()
+  for (const { itemId, total, done } of progress) {
+    if (total === done) continue
+    // Adds the tasks to the entry itself and to all folders around it.
+    for (let item = itemOf.get(itemId); item; item = item.parentId === null ? undefined : itemOf.get(item.parentId)) {
+      counts.set(item.id, (counts.get(item.id) ?? 0) + total - done)
+    }
+  }
+  return counts
 }
 
 export type DropMode = 'before' | 'after' | 'into'

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { todayIso, treeRows } from '../../shared/logic'
 import { ENTRY_TYPES, type Item, type ItemType, type Progress, type Task } from '../../shared/types'
 import { api } from './api'
 import { ItemIcon, TYPE_LABEL } from './icons'
-import { Checkbox, TaskMeta } from './ui'
+import { Checkbox, TaskMeta, useRowLimit } from './ui'
 
 const DAYS_AHEAD = 7
 
@@ -14,10 +14,10 @@ function dateInDays(days: number): string {
 }
 
 // The folders an item is in, from the outside in, like "Work / Projects".
-function folderPath(items: Item[], item: Item): string {
-  const parent = items.find((other) => other.id === item.parentId)
+function folderPath(itemOf: Map<number, Item>, item: Item): string {
+  const parent = item.parentId === null ? undefined : itemOf.get(item.parentId)
   if (!parent) return ''
-  const before = folderPath(items, parent)
+  const before = folderPath(itemOf, parent)
   return before === '' ? parent.title : `${before} / ${parent.title}`
 }
 
@@ -48,17 +48,27 @@ export function OverviewView(props: {
   }
 
   const today = todayIso()
+  // The tasks come sorted by date. `start` is the place of the first one.
   const sections = [
     { title: 'Overdue', tasks: due.filter((task) => (task.dueDate ?? '') < today) },
     { title: 'Today', tasks: due.filter((task) => task.dueDate === today) },
     { title: `Next ${DAYS_AHEAD} days`, tasks: due.filter((task) => (task.dueDate ?? '') > today) }
-  ].filter((section) => section.tasks.length > 0)
+  ]
+    .filter((section) => section.tasks.length > 0)
+    .map((section) => ({ ...section, start: due.indexOf(section.tasks[0]) }))
 
+  const itemOf = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
   const progressOf = new Map(props.progress.map((entry) => [entry.itemId, entry]))
   // All boards and lists in the order of the sidebar, also those in collapsed folders.
-  const taskHolders = treeRows(items.map((item) => ({ ...item, collapsed: false })))
-    .map((row) => row.item)
-    .filter((item) => item.type === 'board' || item.type === 'list')
+  const taskHolders = useMemo(
+    () =>
+      treeRows(items.map((item) => ({ ...item, collapsed: false })))
+        .map((row) => row.item)
+        .filter((item) => item.type === 'board' || item.type === 'list'),
+    [items]
+  )
+  const dueLimit = useRowLimit(due.length)
+  const holderLimit = useRowLimit(taskHolders.length)
 
   if (!items.some((item) => item.type !== 'folder')) {
     return (
@@ -95,8 +105,8 @@ export function OverviewView(props: {
                 <span className="count">{section.tasks.length}</span>
               </h3>
               <ul className="task-list">
-                {section.tasks.map((task) => {
-                  const item = items.find((other) => other.id === task.itemId)
+                {section.tasks.slice(0, Math.max(0, dueLimit - section.start)).map((task) => {
+                  const item = itemOf.get(task.itemId)
                   return (
                     <li key={task.id} className="task-row" onClick={() => props.onOpen(task.itemId, task.id)}>
                       <Checkbox checked={false} onChange={() => complete(task)} label={`Done: ${task.title}`} />
@@ -107,7 +117,7 @@ export function OverviewView(props: {
                           <span className="inline-text">{item.title}</span>
                         </span>
                       )}
-                      <TaskMeta task={task} />
+                      <TaskMeta task={task} today={today} />
                     </li>
                   )
                 })}
@@ -120,9 +130,9 @@ export function OverviewView(props: {
           <h2>Boards and lists</h2>
           {taskHolders.length === 0 && <p className="empty-text">No boards or lists yet.</p>}
           <ul className="progress-list">
-            {taskHolders.map((item) => {
+            {taskHolders.slice(0, holderLimit).map((item) => {
               const { total, done } = progressOf.get(item.id) ?? { total: 0, done: 0 }
-              const path = folderPath(items, item)
+              const path = folderPath(itemOf, item)
               return (
                 <li key={item.id} onClick={() => props.onOpen(item.id)}>
                   <ItemIcon item={item} />

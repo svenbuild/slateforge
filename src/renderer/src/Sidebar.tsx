@@ -2,9 +2,7 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
-  pointerWithin,
   useDraggable,
-  useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -23,14 +21,19 @@ import {
   Settings,
   Trash2
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { descendantIds, resolveDrop, treeRows, type DropMode } from '../../shared/logic'
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { openTaskCounts, resolveDrop, treeRows, type DropMode } from '../../shared/logic'
 import { ITEM_TYPES, type Item, type ItemPatch, type ItemType, type Progress } from '../../shared/types'
 import { COLORS, ICONS, ItemIcon, TYPE_LABEL, colorKey, iconKey } from './icons'
-import { InlineEdit } from './ui'
+import { InlineEdit, useRowLimit } from './ui'
 
-const END_ZONE = 'end'
 const INDENT_PX = 16
+// Height of a row, like in styles.css.
+const ROW_PX = 32
+// With more rows than this, rows far away from the visible part are plain.
+const MANY_ROWS = 200
+// The visible part is only looked at in blocks of this many rows.
+const BLOCK_ROWS = 20
 // Height of the "New" menu with its six rows.
 const NEW_MENU_HEIGHT = 210
 
@@ -135,18 +138,35 @@ function ItemMenu(props: {
   )
 }
 
-function RowContent({ item, openTasks }: { item: Item; openTasks: number }) {
+function RowText({ item, openTasks }: { item: Item; openTasks: number }) {
   return (
     <>
-      {item.type === 'folder' && (item.collapsed ? <ChevronRight size={14} className="chevron" /> : <ChevronDown size={14} className="chevron" />)}
-      <ItemIcon item={item} />
       <span className="inline-text sidebar-title">{item.title}</span>
       {openTasks > 0 && <span className="count">{openTasks}</span>}
     </>
   )
 }
 
-function SidebarRow(props: {
+const RowContent = memo(function RowContent({ item, openTasks }: { item: Item; openTasks: number }) {
+  return (
+    <>
+      {item.type === 'folder' && (item.collapsed ? <ChevronRight size={14} className="chevron" /> : <ChevronDown size={14} className="chevron" />)}
+      <ItemIcon item={item} />
+      <RowText item={item} openTasks={openTasks} />
+    </>
+  )
+})
+
+interface RowActions {
+  onRenaming: (item: Item, renaming: boolean) => void
+  onOpen: (item: Item) => void
+  onRename: (item: Item, title: string) => void
+  onMenu: (item: Item, anchor: DOMRect) => void
+}
+
+// Only drawn again when one of its own values changed. The actions come in a
+// ref, which stays the same while the functions in it are always the newest.
+const SidebarRow = memo(function SidebarRow(props: {
   item: Item
   depth: number
   openTasks: number
@@ -156,14 +176,12 @@ function SidebarRow(props: {
   renaming: boolean
   draggable: boolean
   dropMode: DropMode | null
-  onRenaming: (renaming: boolean) => void
-  onOpen: () => void
-  onRename: (title: string) => void
-  onMenu: (anchor: DOMRect) => void
+  // Far away from the visible part: only the text, without icons and button.
+  plain: boolean
+  actions: RefObject<RowActions>
 }) {
-  const { item } = props
+  const { item, actions } = props
   const draggable = useDraggable({ id: item.id })
-  const droppable = useDroppable({ id: item.id })
   const classes = [
     'sidebar-row',
     props.active ? 'active' : '',
@@ -173,23 +191,20 @@ function SidebarRow(props: {
   ]
   return (
     <li
-      ref={(node) => {
-        draggable.setNodeRef(node)
-        droppable.setNodeRef(node)
-      }}
+      ref={draggable.setNodeRef}
       style={{ paddingLeft: 8 + props.depth * INDENT_PX }}
       className={classes.join(' ')}
       // Files dragged in from outside land in this folder.
       data-drop-folder={item.type === 'folder' ? item.id : (item.parentId ?? '')}
-      onClick={props.onOpen}
-      onDoubleClick={() => props.onRenaming(true)}
+      onClick={() => actions.current.onOpen(item)}
+      onDoubleClick={() => actions.current.onRenaming(item, true)}
       onContextMenu={(event) => {
         event.preventDefault()
-        props.onMenu(event.currentTarget.getBoundingClientRect())
+        actions.current.onMenu(item, event.currentTarget.getBoundingClientRect())
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') props.onOpen()
-        if (event.key === 'F2') props.onRenaming(true)
+        if (event.key === 'Enter') actions.current.onOpen(item)
+        if (event.key === 'F2') actions.current.onRenaming(item, true)
       }}
       {...draggable.attributes}
       {...(props.draggable && !props.renaming ? draggable.listeners : {})}
@@ -201,10 +216,12 @@ function SidebarRow(props: {
             className="sidebar-title"
             value={item.title}
             editing
-            onEditing={props.onRenaming}
-            onCommit={props.onRename}
+            onEditing={(renaming) => actions.current.onRenaming(item, renaming)}
+            onCommit={(title) => actions.current.onRename(item, title)}
           />
         </>
+      ) : props.plain ? (
+        <RowText item={item} openTasks={props.openTasks} />
       ) : (
         <>
           <RowContent item={item} openTasks={props.openTasks} />
@@ -215,7 +232,7 @@ function SidebarRow(props: {
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
               event.stopPropagation()
-              props.onMenu(event.currentTarget.getBoundingClientRect())
+              actions.current.onMenu(item, event.currentTarget.getBoundingClientRect())
             }}
           >
             <Ellipsis size={15} />
@@ -224,12 +241,28 @@ function SidebarRow(props: {
       )}
     </li>
   )
-}
+})
 
-// Empty strip below the last row: dropping here moves an item to the end of the top level.
-function EndZone({ active }: { active: boolean }) {
-  const droppable = useDroppable({ id: END_ZONE })
-  return <li ref={droppable.setNodeRef} className={`sidebar-end ${active ? 'drop-before' : ''}`} />
+// The rows that are drawn completely: the visible ones and some around them.
+function useVisibleRows(list: RefObject<HTMLUListElement | null>, pinned: number): { from: number; to: number } {
+  const [first, setFirst] = useState(0)
+  const [height, setHeight] = useState(window.innerHeight)
+  useEffect(() => {
+    const element = list.current
+    if (!element) return
+    const look = (): void => {
+      setFirst(Math.floor((element.scrollTop / ROW_PX - pinned) / BLOCK_ROWS) * BLOCK_ROWS)
+      setHeight(window.innerHeight)
+    }
+    look()
+    element.addEventListener('scroll', look, { passive: true })
+    window.addEventListener('resize', look)
+    return () => {
+      element.removeEventListener('scroll', look)
+      window.removeEventListener('resize', look)
+    }
+  }, [list, pinned])
+  return { from: first - BLOCK_ROWS, to: first + Math.ceil(height / ROW_PX) + 2 * BLOCK_ROWS }
 }
 
 export function Sidebar(props: {
@@ -260,10 +293,12 @@ export function Sidebar(props: {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
   // Where the mouse really is. The drag events only report a distance, and
   // that distance is wrong once the list has scrolled during a drag.
-  const pointerY = useRef(0)
+  const pointer = useRef({ x: 0, y: 0 })
+  const list = useRef<HTMLUListElement>(null)
+  const endZone = useRef<HTMLLIElement>(null)
   useEffect(() => {
     const onMove = (event: PointerEvent): void => {
-      pointerY.current = event.clientY
+      pointer.current = { x: event.clientX, y: event.clientY }
     }
     window.addEventListener('pointermove', onMove, true)
     return () => window.removeEventListener('pointermove', onMove, true)
@@ -274,30 +309,39 @@ export function Sidebar(props: {
 
   // With a filter the matching entries are shown as a plain list without folders.
   const needle = filter.trim().toLowerCase()
-  const rows =
-    needle === ''
-      ? treeRows(items)
-      : items
-          .filter((item) => item.type !== 'folder' && item.title.toLowerCase().includes(needle))
-          .map((item) => ({ item, depth: 0 }))
+  const rows = useMemo(
+    () =>
+      needle === ''
+        ? treeRows(items)
+        : items
+            .filter((item) => item.type !== 'folder' && item.title.toLowerCase().includes(needle))
+            .map((item) => ({ item, depth: 0 })),
+    [items, needle]
+  )
 
-  // Open tasks of an entry. A folder shows the sum of everything inside it.
-  const openOf = new Map(props.progress.map((entry) => [entry.itemId, entry.total - entry.done]))
-  const openTasks = (item: Item): number =>
-    item.type === 'folder'
-      ? descendantIds(items, item.id).reduce((sum, id) => sum + (openOf.get(id) ?? 0), 0)
-      : (openOf.get(item.id) ?? 0)
+  const shownRows = rows.slice(0, useRowLimit(rows.length, needle === ''))
+  const pinnedItems = needle === '' ? items.filter((item) => item.pinned && item.type !== 'folder') : []
+  const visible = useVisibleRows(list, pinnedItems.length)
+
+  const openCounts = useMemo(() => openTaskCounts(items, props.progress), [items, props.progress])
+  const openTasks = (item: Item): number => openCounts.get(item.id) ?? 0
 
   // The upper part of a row means "before it". The rest means "into it" for
-  // a folder and "after it" for everything else.
-  const findDrop = ({ active, over }: Pick<DragMoveEvent, 'active' | 'over'>): Drop | null => {
-    if (!over) return null
+  // a folder and "after it" for everything else. All rows have the same height,
+  // so the row under the mouse can be calculated from the first one. Making
+  // every row a drop target of the library takes very long with many rows.
+  const findDrop = ({ active }: Pick<DragMoveEvent, 'active'>): Drop | null => {
+    const first = list.current?.querySelector('.sidebar-row:not(.pinned)')?.getBoundingClientRect()
+    const end = endZone.current?.getBoundingClientRect()
+    const { x, y } = pointer.current
+    if (!first || !end || x < first.left || x > first.right || y < first.top || y > end.bottom) return null
     let found: Drop = { targetId: null, mode: 'after' }
-    if (over.id !== END_ZONE) {
-      const target = items.find((item) => item.id === over.id)
-      const ratio = (pointerY.current - over.rect.top) / over.rect.height
-      const lower: DropMode = target?.type === 'folder' ? 'into' : 'after'
-      found = { targetId: Number(over.id), mode: ratio < (lower === 'into' ? 0.3 : 0.5) ? 'before' : lower }
+    const place = (y - first.top) / first.height
+    const target = shownRows[Math.floor(place)]?.item
+    if (target) {
+      const ratio = place % 1
+      const lower: DropMode = target.type === 'folder' ? 'into' : 'after'
+      found = { targetId: target.id, mode: ratio < (lower === 'into' ? 0.3 : 0.5) ? 'before' : lower }
     }
     return resolveDrop(items, Number(active.id), found.targetId, found.mode) ? found : null
   }
@@ -330,6 +374,15 @@ export function Sidebar(props: {
     const height = item.type === 'folder' ? 470 : 380
     const top = Math.min(anchor.bottom + 4, window.innerHeight - height)
     setMenu({ item, top: Math.max(8, top), left: anchor.left })
+  }
+
+  const rowActions = useRef<RowActions>(null!)
+  rowActions.current = {
+    onRenaming: (item, renaming) => props.onRenaming(renaming ? item.id : null),
+    onOpen: (item) =>
+      item.type === 'folder' ? props.onUpdate(item.id, { collapsed: !item.collapsed }) : props.onOpen(item.id),
+    onRename: (item, title) => props.onUpdate(item.id, { title }),
+    onMenu: openMenu
   }
 
   return (
@@ -369,33 +422,28 @@ export function Sidebar(props: {
 
       <DndContext
         sensors={sensors}
-        collisionDetection={pointerWithin}
         onDragStart={({ active }) => setDragId(Number(active.id))}
         onDragMove={onDragMove}
-        onDragOver={onDragMove}
         onDragEnd={onDragEnd}
         onDragCancel={onDragCancel}
       >
-        <ul className="sidebar-items">
-          {needle === '' &&
-            items
-              .filter((item) => item.pinned && item.type !== 'folder')
-              .map((item) => (
-                <li
-                  key={item.id}
-                  className={`sidebar-row pinned ${props.activeId === item.id ? 'active' : ''} ${menu?.item.id === item.id ? 'menu-open' : ''}`}
-                  onClick={() => props.onOpen(item.id)}
-                  onContextMenu={(event) => {
-                    event.preventDefault()
-                    openMenu(item, event.currentTarget.getBoundingClientRect())
-                  }}
-                >
-                  <RowContent item={item} openTasks={openTasks(item)} />
-                  <Pin size={12} className="pin-mark" />
-                </li>
-              ))}
-          {needle === '' && items.some((item) => item.pinned && item.type !== 'folder') && <li className="sidebar-divider" />}
-          {rows.map(({ item, depth }) => (
+        <ul className="sidebar-items" ref={list}>
+          {pinnedItems.map((item) => (
+            <li
+              key={item.id}
+              className={`sidebar-row pinned ${props.activeId === item.id ? 'active' : ''} ${menu?.item.id === item.id ? 'menu-open' : ''}`}
+              onClick={() => props.onOpen(item.id)}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                openMenu(item, event.currentTarget.getBoundingClientRect())
+              }}
+            >
+              <RowContent item={item} openTasks={openTasks(item)} />
+              <Pin size={12} className="pin-mark" />
+            </li>
+          ))}
+          {pinnedItems.length > 0 && <li className="sidebar-divider" />}
+          {shownRows.map(({ item, depth }, index) => (
             <SidebarRow
               key={item.id}
               item={item}
@@ -406,15 +454,12 @@ export function Sidebar(props: {
               renaming={props.renamingId === item.id}
               draggable={needle === ''}
               dropMode={drop?.targetId === item.id ? drop.mode : null}
-              onRenaming={(renaming) => props.onRenaming(renaming ? item.id : null)}
-              onOpen={() =>
-                item.type === 'folder' ? props.onUpdate(item.id, { collapsed: !item.collapsed }) : props.onOpen(item.id)
-              }
-              onRename={(title) => props.onUpdate(item.id, { title })}
-              onMenu={(anchor) => openMenu(item, anchor)}
+              plain={rows.length > MANY_ROWS && (index < visible.from || index >= visible.to)}
+              actions={rowActions}
             />
           ))}
-          {needle === '' && <EndZone active={drop !== null && drop.targetId === null} />}
+          {/* Empty strip below the last row: dropping here moves an item to the end of the top level. */}
+          {needle === '' && <li ref={endZone} className={`sidebar-end ${drop !== null && drop.targetId === null ? 'drop-before' : ''}`} />}
           {needle !== '' && rows.length === 0 && <li className="sidebar-empty">No entry matches.</li>}
           {needle === '' && items.length === 0 && <li className="sidebar-empty">No entries yet. Use "New" below to add one.</li>}
         </ul>

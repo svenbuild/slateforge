@@ -2,32 +2,39 @@ import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type D
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
-import { moveId, reorderSubset, sortTasks } from '../../shared/logic'
+import { memo, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { moveId, reorderSubset, reuseRows, sortTasks, todayIso } from '../../shared/logic'
 import type { SortMode, Task } from '../../shared/types'
 import { api } from './api'
 import { TaskPanel } from './TaskPanel'
-import { Checkbox, TaskMeta, ViewHeader, useScrollToSelected, useTaskActions, type ViewProps } from './ui'
+import { Checkbox, TaskMeta, ViewHeader, useRowLimit, useSameIds, useScrollToSelected, useTaskActions, type ViewProps } from './ui'
 
+interface RowActions {
+  onOpen: (task: Task) => void
+  onToggle: (task: Task, done: boolean) => void
+}
+
+// The actions come in a ref, which stays the same while the functions in it
+// are always the newest. So a row is only drawn again when its task changed.
 interface RowProps {
   task: Task
   selected: boolean
-  onOpen: () => void
-  onToggle: (done: boolean) => void
+  today: string
+  actions: RefObject<RowActions>
 }
 
-function RowContent({ task, onToggle }: RowProps) {
+const RowContent = memo(function RowContent({ task, today, actions }: Omit<RowProps, 'selected'>) {
   return (
     <>
-      <Checkbox checked={task.done} onChange={onToggle} label={`Done: ${task.title}`} />
+      <Checkbox checked={task.done} onChange={(done) => actions.current.onToggle(task, done)} label={`Done: ${task.title}`} />
       <span className="task-title">{task.title}</span>
-      <TaskMeta task={task} />
+      <TaskMeta task={task} today={today} />
     </>
   )
-}
+})
 
 // Row of an open task. It can be dragged while the list is sorted manually.
-function OpenRow(props: RowProps & { draggable: boolean }) {
+const OpenRow = memo(function OpenRow(props: RowProps & { draggable: boolean }) {
   const sortable = useSortable({ id: props.task.id })
   const style = {
     transform: CSS.Translate.toString(sortable.transform && { ...sortable.transform, x: 0 }),
@@ -38,22 +45,22 @@ function OpenRow(props: RowProps & { draggable: boolean }) {
       ref={sortable.setNodeRef}
       style={style}
       className={`task-row ${props.selected ? 'selected' : ''} ${sortable.isDragging ? 'dragging' : ''}`}
-      onClick={props.onOpen}
+      onClick={() => props.actions.current.onOpen(props.task)}
       {...sortable.attributes}
       {...(props.draggable ? sortable.listeners : {})}
     >
-      <RowContent {...props} />
+      <RowContent task={props.task} today={props.today} actions={props.actions} />
     </li>
   )
-}
+})
 
-function DoneRow(props: RowProps) {
+const DoneRow = memo(function DoneRow(props: RowProps) {
   return (
-    <li className={`task-row done ${props.selected ? 'selected' : ''}`} onClick={props.onOpen}>
-      <RowContent {...props} />
+    <li className={`task-row done ${props.selected ? 'selected' : ''}`} onClick={() => props.actions.current.onOpen(props.task)}>
+      <RowContent task={props.task} today={props.today} actions={props.actions} />
     </li>
   )
-}
+})
 
 export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, onTasksChanged }: ViewProps) {
   const [tasks, setTasks] = useState<Task[]>([])
@@ -65,7 +72,7 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
 
   useEffect(() => {
     let stale = false
-    api.listTasks(item.id).then((loaded) => !stale && setTasks(loaded))
+    api.listTasks(item.id).then((loaded) => !stale && setTasks((current) => reuseRows(current, loaded)))
     return () => {
       stale = true
     }
@@ -76,12 +83,19 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
   }, [focusTask])
   useScrollToSelected(selectedId, tasks.length > 0)
 
-  const open = sortTasks(
-    tasks.filter((task) => !task.done),
-    item.sortMode
+  const open = useMemo(
+    () =>
+      sortTasks(
+        tasks.filter((task) => !task.done),
+        item.sortMode
+      ),
+    [tasks, item.sortMode]
   )
-  const done = tasks.filter((task) => task.done)
+  const openIds = useSameIds(open)
+  const done = useMemo(() => tasks.filter((task) => task.done), [tasks])
   const selected = tasks.find((task) => task.id === selectedId)
+  const selectedPlace = selected ? [...open, ...done].indexOf(selected) + 1 : 0
+  const limit = useRowLimit(tasks.length, undefined, selectedPlace)
 
   const addTask = async (event: FormEvent): Promise<void> => {
     event.preventDefault()
@@ -95,22 +109,23 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
 
   const onDragEnd = ({ active, over }: DragEndEvent): void => {
     if (!over || active.id === over.id) return
-    const openIds = open.map((task) => task.id)
     const newOpenIds = moveId(openIds, Number(active.id), openIds.indexOf(Number(over.id)))
     const order = reorderSubset(
       tasks.map((task) => task.id),
       newOpenIds
     )
-    setTasks(order.map((id) => tasks.find((task) => task.id === id) as Task))
+    const taskOf = new Map(tasks.map((task) => [task.id, task]))
+    setTasks(order.map((id) => taskOf.get(id) as Task))
     api.setTaskOrder(item.id, null, order)
   }
 
-  const rowProps = (task: Task): RowProps => ({
-    task,
-    selected: task.id === selectedId,
-    onOpen: () => setSelectedId(task.id),
-    onToggle: (isDone) => update(task.id, { done: isDone })
-  })
+  const actions = useRef<RowActions>(null!)
+  actions.current = {
+    onOpen: (task) => setSelectedId(task.id),
+    onToggle: (task, isDone) => update(task.id, { done: isDone })
+  }
+  const today = todayIso()
+  const rowProps = (task: Task): RowProps => ({ task, selected: task.id === selectedId, today, actions })
 
   return (
     <div className="view-with-panel">
@@ -128,9 +143,9 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
 
         <div className="view-body list-body">
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-            <SortableContext items={open.map((task) => task.id)} strategy={verticalListSortingStrategy}>
+            <SortableContext items={openIds} strategy={verticalListSortingStrategy}>
               <ul className="task-list">
-                {open.map((task) => (
+                {open.slice(0, limit).map((task) => (
                   <OpenRow key={task.id} {...rowProps(task)} draggable={item.sortMode === 'manual'} />
                 ))}
               </ul>
@@ -156,7 +171,7 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
               </button>
               {showDone && (
                 <ul className="task-list">
-                  {done.map((task) => (
+                  {done.slice(0, Math.max(0, limit - open.length)).map((task) => (
                     <DoneRow key={task.id} {...rowProps(task)} />
                   ))}
                 </ul>

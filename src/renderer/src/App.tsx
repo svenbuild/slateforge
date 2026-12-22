@@ -1,6 +1,6 @@
 import { Search, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { placeRow } from '../../shared/logic'
+import { placeRow, reuseRows } from '../../shared/logic'
 import type { Item, ItemPatch, ItemType, Progress, SearchResult, UpdateState } from '../../shared/types'
 import iconUrl from '../../../assets/icon.svg'
 import { api, inBrowser } from './api'
@@ -61,11 +61,9 @@ export function App() {
       setView({ kind: 'item', id })
       setFocusTask(taskId === null ? null : { taskId })
       api.setLastItem(id)
-      let folder = list.find((item) => item.id === list.find((entry) => entry.id === id)?.parentId)
-      while (folder) {
+      const folderOf = (child?: Item): Item | undefined => list.find((item) => item.id === child?.parentId)
+      for (let folder = folderOf(list.find((item) => item.id === id)); folder; folder = folderOf(folder)) {
         if (folder.collapsed) updateItem(folder.id, { collapsed: false })
-        const parentId = folder.parentId
-        folder = list.find((item) => item.id === parentId)
       }
     },
     [updateItem]
@@ -111,7 +109,7 @@ export function App() {
         // Items and views change together, so a view of a deleted entry closes
         // before it would try to load again.
         api.listItems().then((loaded) => {
-          setItems(loaded)
+          setItems((current) => reuseRows(current ?? [], loaded))
           setVersion((current) => current + 1)
         })
       }),

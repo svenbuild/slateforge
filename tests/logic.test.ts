@@ -3,9 +3,11 @@ import {
   descendantIds,
   makeSnippet,
   moveId,
+  openTaskCounts,
   placeRow,
   reorderSubset,
   resolveDrop,
+  reuseRows,
   sortTasks,
   todayIso,
   treeRows,
@@ -96,6 +98,18 @@ describe('placeRow', () => {
   })
 })
 
+describe('reuseRows', () => {
+  it('keeps the old object of every row that is still the same', () => {
+    const old = [task(1), task(2), task(3)]
+    const loaded = [task(3), task(2, { title: 'New title' }), task(4)]
+    const rows = reuseRows(old, loaded)
+    expect(rows).toEqual(loaded)
+    expect(rows[0]).toBe(old[2])
+    expect(rows[1]).toBe(loaded[1])
+    expect(rows[2]).toBe(loaded[2])
+  })
+})
+
 describe('sidebar tree', () => {
   const item = (id: number, parentId: number | null, type: Item['type'] = 'list', collapsed = false): Item => ({
     id,
@@ -136,6 +150,16 @@ describe('sidebar tree', () => {
   it('finds everything inside a folder', () => {
     expect(descendantIds(items, 1)).toEqual([2, 3, 6])
     expect(descendantIds(items, 7)).toEqual([])
+  })
+
+  it('adds the open tasks of an entry to all folders around it', () => {
+    const progress = [
+      { itemId: 2, total: 3, done: 1 },
+      { itemId: 5, total: 4, done: 4 },
+      { itemId: 6, total: 5, done: 0 },
+      { itemId: 99, total: 1, done: 0 }
+    ]
+    expect(Object.fromEntries(openTaskCounts(items, progress))).toEqual({ 1: 7, 2: 2, 3: 5, 6: 5 })
   })
 
   it('drops before and after an item in the folder of that item', () => {

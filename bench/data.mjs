@@ -2,6 +2,8 @@
 // always gives the same data.
 
 export const SIZES = {
+  // Only for quick checks.
+  small: { folders: 14, boards: 8, lists: 12, notes: 30, pages: 20, tasks: 400, bigTasks: 260 },
   // Someone who uses the app every day for some months.
   medium: { folders: 60, boards: 40, lists: 60, notes: 180, pages: 160, tasks: 3000, bigTasks: 300 },
   // Someone whose scripts and agents have filled it for years.
