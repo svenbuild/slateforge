@@ -3,8 +3,9 @@ import { basename, dirname } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 
 const CHECK_MS = 1000
-// A script may save many times a second. The window then loads only this often.
-const PAUSE_MS = 250
+// The first change is shown at once. While a script saves many times a second,
+// the window loads only this often.
+const PAUSE_MS = 1000
 
 // Calls back when another program has saved something in the data file. A call
 // back that fails, for example because the file is locked, is tried again.

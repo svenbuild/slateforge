@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   descendantIds,
+  keepTypedTitles,
   makeSnippet,
   moveId,
   openTaskCounts,
@@ -108,6 +109,15 @@ describe('reuseRows', () => {
     expect(rows[0]).toBe(old[2])
     expect(rows[1]).toBe(loaded[1])
     expect(rows[2]).toBe(loaded[2])
+  })
+})
+
+describe('keepTypedTitles', () => {
+  it('keeps a title as it is typed, but takes a title changed elsewhere', () => {
+    const old = [task(1, { title: 'Milk ' }), task(2, { title: '' }), task(3, { title: 'Bread ' })]
+    const loaded = [task(1, { title: 'Milk', done: true }), task(2, { title: 'Untitled' }), task(3, { title: 'Rolls' }), task(4)]
+    expect(keepTypedTitles(old, loaded).map((entry) => entry.title)).toEqual(['Milk ', '', 'Rolls', 'Task 4'])
+    expect(keepTypedTitles(old, loaded)[0].done).toBe(true)
   })
 })
 

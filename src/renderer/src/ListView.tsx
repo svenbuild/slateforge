@@ -3,7 +3,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities'
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { moveId, reorderSubset, reuseRows, sortTasks, todayIso } from '../../shared/logic'
+import { keepTypedTitles, moveId, reorderSubset, reuseRows, sortTasks, todayIso } from '../../shared/logic'
 import type { SortMode, Task } from '../../shared/types'
 import { api } from './api'
 import { TaskPanel } from './TaskPanel'
@@ -78,7 +78,7 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
       if (stale) return
       // A letter typed in the meantime is missing in the answer.
       if (edits.current !== before) return load()
-      setTasks((current) => reuseRows(current, loaded))
+      setTasks((current) => reuseRows(current, keepTypedTitles(current, loaded)))
     }
     load()
     return () => {
@@ -124,6 +124,7 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
     )
     const taskOf = new Map(tasks.map((task) => [task.id, task]))
     setTasks(order.map((id) => taskOf.get(id) as Task))
+    edits.current += 1
     api.setTaskOrder(item.id, null, order)
   }
 

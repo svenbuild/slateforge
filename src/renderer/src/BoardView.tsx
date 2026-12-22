@@ -12,7 +12,7 @@ import { SortableContext, horizontalListSortingStrategy, useSortable, verticalLi
 import { CSS } from '@dnd-kit/utilities'
 import { Plus, Trash2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { moveId, placeRow, reuseRows, todayIso } from '../../shared/logic'
+import { keepTypedTitles, moveId, placeRow, reuseRows, todayIso } from '../../shared/logic'
 import type { Column, Task } from '../../shared/types'
 import { api } from './api'
 import { TaskPanel } from './TaskPanel'
@@ -181,7 +181,7 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
     // A letter typed in the meantime is missing in the answer.
     if (edits.current !== before) return reload()
     setColumns((current) => reuseRows(current, data.columns))
-    setTasks((current) => reuseRows(current, data.tasks))
+    setTasks((current) => reuseRows(current, keepTypedTitles(current, data.tasks)))
   }, [item.id])
 
   useEffect(() => {
@@ -231,6 +231,7 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
       const ids = columns.map((column) => column.id)
       const order = moveId(ids, idOf(active.id), ids.indexOf(idOf(over.id)))
       setColumns(order.map((id) => columns.find((column) => column.id === id) as Column))
+      edits.current += 1
       api.setColumnOrder(item.id, order)
       return
     }
@@ -246,6 +247,7 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
     }
     // The column of the task may have changed while dragging, so always save.
     const order = next.filter((entry) => entry.columnId === task.columnId).map((entry) => entry.id)
+    edits.current += 1
     api.setTaskOrder(item.id, task.columnId, order)
   }
 
