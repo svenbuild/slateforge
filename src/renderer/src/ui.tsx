@@ -273,7 +273,11 @@ export function useTaskActions(
   onDeleted: (deleted: Deleted) => void,
   onTasksChanged: () => void
 ) {
+  // Counts the changes made here, so a view that loads its tasks at the same
+  // moment can tell that the answer does not know them all yet.
+  const edits = useRef(0)
   const update = (id: number, patch: TaskPatch): void => {
+    edits.current += 1
     setTasks((tasks) => tasks.map((task) => (task.id === id ? { ...task, ...patch } : task)))
     api.updateTask(id, patch)
     if (patch.done !== undefined) onTasksChanged()
@@ -284,5 +288,5 @@ export function useTaskActions(
     onDeleted({ kind: 'task', id: task.id, title: task.title })
     onTasksChanged()
   }
-  return { update, remove }
+  return { update, remove, edits }
 }

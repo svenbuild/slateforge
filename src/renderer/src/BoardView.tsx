@@ -175,11 +175,14 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [dragId, setDragId] = useState<string | null>(null)
   const [newColumnId, setNewColumnId] = useState<number | null>(null)
-  const { update, remove } = useTaskActions(setTasks, onDeleted, onTasksChanged)
+  const { update, remove, edits } = useTaskActions(setTasks, onDeleted, onTasksChanged)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (): Promise<void> => {
+    const before = edits.current
     const data = await api.getBoard(item.id)
+    // A letter typed in the meantime is missing in the answer.
+    if (edits.current !== before) return reload()
     setColumns((current) => reuseRows(current, data.columns))
     setTasks((current) => reuseRows(current, data.tasks))
   }, [item.id])

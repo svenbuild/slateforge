@@ -67,12 +67,20 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [showDone, setShowDone] = useState(true)
   const [newTitle, setNewTitle] = useState('')
-  const { update, remove } = useTaskActions(setTasks, onDeleted, onTasksChanged)
+  const { update, remove, edits } = useTaskActions(setTasks, onDeleted, onTasksChanged)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
 
   useEffect(() => {
     let stale = false
-    api.listTasks(item.id).then((loaded) => !stale && setTasks((current) => reuseRows(current, loaded)))
+    const load = async (): Promise<void> => {
+      const before = edits.current
+      const loaded = await api.listTasks(item.id)
+      if (stale) return
+      // A letter typed in the meantime is missing in the answer.
+      if (edits.current !== before) return load()
+      setTasks((current) => reuseRows(current, loaded))
+    }
+    load()
     return () => {
       stale = true
     }
