@@ -28,8 +28,8 @@ export function watchData(db: DatabaseSync, file: string, onChange: () => void):
     }
   }
 
-  // Windows tells at once when something was written next to the data file. The
-  // regular check stays, in case it does not tell.
+  // Windows tells at once when a program closes the data file after writing, as
+  // the command line tool does. The regular check stays for everything else.
   const timer = setInterval(check, CHECK_MS)
   let soon: NodeJS.Timeout | undefined
   const name = basename(file)

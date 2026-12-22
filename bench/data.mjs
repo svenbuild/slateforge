@@ -3,11 +3,11 @@
 
 export const SIZES = {
   // Only for quick checks.
-  small: { folders: 14, boards: 8, lists: 12, notes: 30, pages: 20, tasks: 400, bigTasks: 260 },
+  small: { folders: 14, boards: 8, lists: 12, notes: 30, pages: 20, tasks: 400, bigTasks: 260, trash: 40 },
   // Someone who uses the app every day for some months.
-  medium: { folders: 60, boards: 40, lists: 60, notes: 180, pages: 160, tasks: 3000, bigTasks: 300 },
+  medium: { folders: 60, boards: 40, lists: 60, notes: 180, pages: 160, tasks: 3000, bigTasks: 300, trash: 300 },
   // Someone whose scripts and agents have filled it for years.
-  large: { folders: 300, boards: 300, lists: 400, notes: 1000, pages: 1000, tasks: 20000, bigTasks: 1000 }
+  large: { folders: 300, boards: 300, lists: 400, notes: 1000, pages: 1000, tasks: 20000, bigTasks: 1000, trash: 1500 }
 }
 
 export function randomFrom(seed) {
@@ -68,6 +68,18 @@ export function makePage(random, rows) {
   return parts.join('')
 }
 
+// A report in Markdown with one small table per section, as an agent writes it.
+export function makeReport(random, sections) {
+  const parts = [`# ${makeText(random, 3)}`]
+  for (let i = 0; i < sections; i += 1) {
+    parts.push(`## ${makeText(random, 3)}`, makeText(random, 40), `| Name | Value | State | Comment |\n| --- | --- | --- | --- |`)
+    const rows = Array.from({ length: 8 }, () => `| ${makeText(random, 2)} | ${Math.floor(random() * 1000)} | open | ${makeText(random, 6)} |`)
+    parts[parts.length - 1] += `\n${rows.join('\n')}`
+    parts.push(`- ${makeText(random, 6)}\n- **${makeText(random, 2)}** ${makeText(random, 5)}`)
+  }
+  return parts.join('\n\n')
+}
+
 const pageText = (html) => html.replace(/<style>.*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
 
 function dayFromToday(offset) {
@@ -96,7 +108,7 @@ export function fillDatabase(db, sizeName, seed = 42) {
     position += 1
     return Number(item.run(parentId, type, title, position, 0, pinned, time, time).lastInsertRowid)
   }
-  // Every task was changed at a moment of its own.
+  // Everything was changed at a moment of its own.
   let changed = Date.parse(time)
   const nextTime = () => new Date((changed += 1000 + Math.floor(random() * 100000))).toISOString()
   const addTasks = (itemId, columns, count) => {
@@ -155,6 +167,12 @@ export function fillDatabase(db, sizeName, seed = 42) {
   const bigPage = addItem(null, 'page', 'Big page', 1)
   const bigHtml = makePage(random, 4000)
   page.run(bigPage, bigHtml, pageText(bigHtml))
+  const report = addItem(null, 'note', 'Report with tables', 1)
+  const markdown = makeReport(random, 60)
+  note.run(report, JSON.stringify({ markdown }), markdown)
+  // Things that were deleted one by one over the time.
+  const trashItem = db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?')
+  for (let i = 0; i < size.trash; i += 1) trashItem.run(nextTime(), addItem(null, 'list', `Deleted ${i} ${makeText(random, 3)}`))
   db.exec('COMMIT')
-  return { bigList, bigBoard, smallList, bigNote, smallNote, bigPage, someFolder: folders[0].id }
+  return { bigList, bigBoard, smallList, bigNote, smallNote, bigPage, report, markdown, someFolder: folders[0].id }
 }

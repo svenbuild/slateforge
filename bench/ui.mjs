@@ -1,7 +1,7 @@
 // The user interface in a browser without a window (chrome-headless-shell).
 // The app is served by its own web server, like with "Open in browser".
 // CHROME names the program. No window is opened and Electron is not started.
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { fillDatabase } from './data.mjs'
@@ -19,11 +19,19 @@ async function startSide(side, checkout) {
   const ids = fillDatabase(db, size)
   const store = modules.createStore(db)
   store.setLastItem(ids.smallList)
+  const file = join(folder, side, 'Report file.md')
+  writeFileSync(file, ids.markdown)
+  store.updateItem(store.createFile(file, null).id, { title: 'Report file', pinned: true })
+  const files = {
+    getFileInfo: (id) => modules.fileInfo(store.getFilePath(id)),
+    readFileText: (id) => modules.readForEditor(store.getFilePath(id)),
+    writeFileText: (id, text, expected) => modules.writeText(store.getFilePath(id), text, expected)
+  }
   let changes = 0
   const server = await modules.startWebServer({
     root: join(checkout, 'out/renderer'),
     call: (method, args) => {
-      const result = store[method](...args)
+      const result = (files[method] ?? store[method])(...args)
       if (!READS.test(method)) changes += 1
       return result
     },
@@ -37,6 +45,7 @@ async function startSide(side, checkout) {
   const rows = {
     sidebar: items.length + items.filter((item) => item.pinned).length,
     list: store.listTasks(ids.bigList).length,
+    trash: store.listTrash().length,
     overview: () => store.listDueTasks(modules.logic.todayIso(nextWeek)).length + items.filter((item) => item.type === 'board' || item.type === 'list').length
   }
   return { ids, db, store, server, rows, change: () => (changes += 1) }
@@ -97,6 +106,15 @@ const press = async (page, key, done = 'true') => {
   await page.evaluate((condition) => void (window.keyTime = window.nextKey(new Function(`return ${condition}`))), done)
   await page.keyboard.type(key)
   return page.evaluate(() => window.keyTime)
+}
+
+// Moves the mouse once and waits until the screen shows the effect.
+const moveMouse = (x, y) => async ({ page }) => {
+  await page.evaluate(() => {
+    window.moveTime = new Promise((go) => window.addEventListener('pointermove', () => window.untilPainted(null).then(go), { once: true, capture: true }))
+  })
+  await page.mouse.move(x, y)
+  return page.evaluate(() => window.moveTime)
 }
 
 // `before` prepares and is not timed. `act` returns the time in the page.
@@ -193,6 +211,45 @@ const scenarios = {
     before: ({ page }) => open(page, 'Small list', '.task-row'),
     act: ({ page }) => open(page, 'Big note', '.note-content p')
   },
+  'open a note with 60 tables': {
+    before: ({ page }) => open(page, 'Small list', '.task-row'),
+    act: ({ page }) => open(page, 'Report with tables', '.note-content td')
+  },
+  'open a Markdown file with 60 tables': {
+    before: ({ page }) => open(page, 'Small list', '.task-row'),
+    act: ({ page }) => open(page, 'Report file', '.note-content td')
+  },
+  'open the trash': {
+    before: ({ page }) => open(page, 'Small list', '.task-row'),
+    act: ({ page, rows }) => page.evaluate((total) => window.untilRows(() => [...document.querySelectorAll('.sidebar-link')].find((link) => link.textContent === 'Trash').click(), '.trash-list li', total), rows.trash)
+  },
+  'big list: move a dragged task by some rows': {
+    before: async ({ page }) => {
+      await open(page, 'Big list', '.task-row')
+      await page.mouse.move(600, 300)
+      await page.mouse.down()
+      await page.mouse.move(604, 320, { steps: 3 })
+    },
+    act: moveMouse(604, 420),
+    after: async ({ page }) => {
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+    }
+  },
+  'big board: move a dragged card by some rows': {
+    before: async ({ page }) => {
+      await open(page, 'Big board', '.card')
+      const box = await page.locator('.column >> nth=0').locator('.card').nth(2).boundingBox()
+      await page.mouse.move(box.x + 100, box.y + 10)
+      await page.mouse.down()
+      await page.mouse.move(box.x + 104, box.y + 30, { steps: 3 })
+    },
+    act: moveMouse(500, 420),
+    after: async ({ page }) => {
+      await page.keyboard.press('Escape')
+      await page.mouse.up()
+    }
+  },
   'big note: type one letter': {
     before: async ({ page }) => {
       await open(page, 'Big note', '.note-content p')
@@ -218,13 +275,7 @@ const scenarios = {
       await page.mouse.move(box.x + 70, box.y + 30, { steps: 3 })
       page.dragY = box.y + 30
     },
-    act: async ({ page }) => {
-      await page.evaluate(() => {
-        window.moveTime = new Promise((go) => window.addEventListener('pointermove', () => window.untilPainted(null).then(go), { once: true, capture: true }))
-      })
-      await page.mouse.move(200, page.dragY + 32)
-      return page.evaluate(() => window.moveTime)
-    },
+    act: (target) => moveMouse(200, target.page.dragY + 32)(target),
     after: async ({ page }) => {
       await page.keyboard.press('Escape')
       await page.mouse.up()

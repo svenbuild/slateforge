@@ -1,11 +1,11 @@
 // Uses the interface of two checkouts in the same way and compares what is on
 // the screen and in the data after every step. Set CHROME like for ui.mjs.
 // Usage: node bench/same-ui.mjs <folder before> <folder after>
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { fillDatabase } from './data.mjs'
-import { loadModules, readArguments } from './lib.mjs'
+import { loadModules, readArguments, tempFolder } from './lib.mjs'
 
 const { checkouts, size } = readArguments()
 process.on('uncaughtException', (error) => {
@@ -14,6 +14,7 @@ process.on('uncaughtException', (error) => {
 })
 const browser = await chromium.launch({ executablePath: process.env.CHROME, headless: true })
 const sides = []
+const folder = tempFolder()
 // Both sides write the same times.
 Date.prototype.toISOString = () => '2026-01-02T00:00:00.000Z'
 for (const [side, checkout] of Object.entries(checkouts)) {
@@ -22,11 +23,22 @@ for (const [side, checkout] of Object.entries(checkouts)) {
   const ids = fillDatabase(db, size === 'large' ? 'small' : size)
   const store = modules.createStore(db)
   store.setLastItem(ids.smallList)
+  // The file has the same name on both sides, only its folder differs.
+  mkdirSync(join(folder, side))
+  const file = join(folder, side, 'Report file.md')
+  writeFileSync(file, ids.markdown)
+  store.updateItem(store.createFile(file, null).id, { pinned: true })
+  const files = {
+    getDataPath: () => 'test.db',
+    getFileInfo: async (id) => ({ ...(await modules.fileInfo(store.getFilePath(id))), path: 'Report file.md', modified: 1 }),
+    readFileText: (id) => modules.readForEditor(store.getFilePath(id)),
+    writeFileText: (id, text, expected) => modules.writeText(store.getFilePath(id), text, expected)
+  }
   let changes = 0
   const server = await modules.startWebServer({
     root: join(checkout, 'out/renderer'),
     call: (method, args) => {
-      const result = method === 'getDataPath' ? 'test.db' : store[method](...args)
+      const result = (files[method] ?? store[method])(...args)
       if (!/^(list|get|search|setLastItem)/.test(method)) changes += 1
       return result
     },
@@ -41,7 +53,7 @@ for (const [side, checkout] of Object.entries(checkouts)) {
   page.setDefaultTimeout(5000)
   await page.goto(server.address(ids.smallList))
   await page.waitForSelector('.task-row')
-  sides.push({ side, page, db, ids, store, change: () => (changes += 1) })
+  sides.push({ side, page, db, file, ids, store, change: () => (changes += 1) })
 }
 
 const row = (page, title) => page.locator('.sidebar-row:not(.pinned):not(.overlay)').filter({ has: page.getByText(title, { exact: true }) })
@@ -79,8 +91,8 @@ const snapshot = (page) =>
     const html = copy.innerHTML.replace(/aria-describedby="[^"]*"/g, '').replace(/transition: transform [^;"]*;? ?/g, '').replace(/ style=""| aria-pressed="true"/g, '').replace(/  +/g, ' ')
     return `${html}\n${inputs.join('\n')}\nfocus: ${document.activeElement?.className}`
   })
-const dataOf = (db) =>
-  ['items', 'columns', 'tasks', 'notes', 'pages', 'settings'].map((table) => JSON.stringify(db.prepare(`SELECT * FROM ${table} ORDER BY 1`).all())).join('\n')
+const dataOf = ({ db, file }) =>
+  [readFileSync(file, 'utf8'), ...['items', 'columns', 'tasks', 'notes', 'pages', 'settings'].map((table) => JSON.stringify(db.prepare(`SELECT * FROM ${table} ORDER BY 1`).all()))].join('\n')
 
 const rowAt = (page, index) => page.locator('.sidebar-row:not(.pinned):not(.overlay)').nth(index)
 const steps = {
@@ -205,6 +217,37 @@ const steps = {
     await pinned(page, 'Big note').click()
     await page.locator('.note-content p').first().waitFor()
   },
+  'type into the big note': async ({ page }) => {
+    await page.locator('.note-content p').nth(2).click()
+    await page.keyboard.type('Typed text ')
+    await page.keyboard.press('Control+b')
+    await page.keyboard.type('bold')
+    await page.waitForTimeout(600)
+  },
+  'open a note with many tables': async ({ page }) => {
+    await pinned(page, 'Report with tables').click()
+    await page.locator('.note-content td').first().waitFor()
+  },
+  'type into a table': async ({ page }) => {
+    await page.locator('.note-content td').nth(5).click()
+    await page.keyboard.type('Cell ')
+    await page.waitForTimeout(600)
+  },
+  'make a list and leave at once': async ({ page }) => {
+    await page.locator('.note-content p').first().click()
+    await page.click('.note-toolbar button[title^="Bullet list"]')
+    await page.keyboard.type('point')
+    await pinned(page, 'Small list').click()
+  },
+  'open a Markdown file': async ({ page }) => {
+    await pinned(page, 'Report file.md').click()
+    await page.locator('.note-content td').first().waitFor()
+  },
+  'type into the file': async ({ page }) => {
+    await page.locator('.note-content p').first().click()
+    await page.keyboard.type('Typed into the file ')
+    await page.waitForTimeout(600)
+  },
   'open a page': ({ page }) => pinned(page, 'Big page').click(),
   'edit its HTML': async ({ page }) => {
     await page.click('.view-header button:has-text("Edit HTML")')
@@ -272,7 +315,7 @@ for (const [name, step] of Object.entries(steps)) {
       const during = await step(target)
       // Until nothing moves any more.
       await target.page.waitForTimeout(250)
-      return { during: typeof during === 'string' ? during : '', html: await snapshot(target.page), data: dataOf(target.db), picture: await target.page.screenshot({ animations: 'disabled', caret: 'hide' }) }
+      return { during: typeof during === 'string' ? during : '', html: await snapshot(target.page), data: dataOf(target), picture: await target.page.screenshot({ animations: 'disabled', caret: 'hide' }) }
     })
   )
   for (const part of ['during', 'html', 'data', 'picture']) {

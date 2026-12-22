@@ -43,6 +43,7 @@ export async function loadModules(checkout) {
   return {
     ...(await load('src/main/db.ts')),
     ...(await load('src/main/web.ts')),
+    ...(await load('src/main/files.ts')),
     ...(await load('src/main/agent.ts')),
     ...(await load('src/shared/page.ts')),
     logic: await load('src/shared/logic.ts')
