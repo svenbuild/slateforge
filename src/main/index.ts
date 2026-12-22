@@ -7,6 +7,7 @@ import { API_METHODS, UPDATE_METHODS, type Api, type Theme } from '../shared/typ
 import { createStore, openDatabase } from './db'
 import { fileInfo, NOT_FOUND, readForEditor, viewFile, writeText, type ViewResult } from './files'
 import { createUpdates } from './updates'
+import { watchData } from './watch'
 import { startWebServer, type WebServer } from './web'
 
 // English texts with day-first dates in the built-in date picker.
@@ -124,28 +125,16 @@ function start(): void {
   const db = openDatabase(dataFile)
   const store = createStore(db)
 
-  // The command line tool writes to the same file. This number changes when
-  // another program has saved something, and the window then loads again.
-  const readVersion = db.prepare('PRAGMA data_version')
-  const dataVersion = (): unknown => readVersion.get()?.data_version
-  let seenVersion = dataVersion()
   // Grows with every change of the data, whoever made it: the app window, a
   // browser tab or the command line tool. Browser tabs watch this number.
   let changes = 0
-  setInterval(() => {
-    try {
-      const version = dataVersion()
-      if (version === seenVersion) return
-      // The change may have been the theme.
-      applyTheme(store.getSettings().theme)
-      mainWindow?.webContents.send('external-change')
-      seenVersion = version
-      changes += 1
-    } catch (error) {
-      // For example the file is locked for a long time. The next round tries again.
-      console.error(error)
-    }
-  }, 1000)
+  // The command line tool writes to the same file. The window then loads again.
+  watchData(db, dataFile, () => {
+    // The change may have been the theme.
+    applyTheme(store.getSettings().theme)
+    mainWindow?.webContents.send('external-change')
+    changes += 1
+  })
   applyTheme(store.getSettings().theme)
 
   const api: Api = {
