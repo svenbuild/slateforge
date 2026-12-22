@@ -186,9 +186,10 @@ export function Checkbox({ checked, onChange, label }: { checked: boolean; onCha
   )
 }
 
-// Made only once, because making one takes longer than using it.
-const DAY_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
-const DAY_YEAR_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+// Made only once, because making one takes longer than using it. A day has no
+// time zone, so UTC on both sides also holds when the zone of Windows changes.
+const DAY_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const DAY_YEAR_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
 export function formatDue(date: string, today: string): string {
   const shifted = (days: number): string => {
@@ -201,7 +202,7 @@ export function formatDue(date: string, today: string): string {
   if (date === shifted(-1)) return 'Yesterday'
   const [year, month, day] = date.split('-').map(Number)
   const sameYear = year === new Date().getFullYear()
-  return (sameYear ? DAY_FORMAT : DAY_YEAR_FORMAT).format(new Date(year, month - 1, day))
+  return (sameYear ? DAY_FORMAT : DAY_YEAR_FORMAT).format(Date.UTC(year, month - 1, day))
 }
 
 // Small line below a task title: priority (only when not medium) and due date.

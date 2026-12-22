@@ -3,7 +3,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities'
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { keepTypedTitles, moveId, reorderSubset, reuseRows, sortTasks, todayIso } from '../../shared/logic'
+import { keepTypedTitle, moveId, reorderSubset, reuseRows, sortTasks, todayIso } from '../../shared/logic'
 import type { SortMode, Task } from '../../shared/types'
 import { api } from './api'
 import { TaskPanel } from './TaskPanel'
@@ -65,6 +65,9 @@ const DoneRow = memo(function DoneRow(props: RowProps) {
 export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, onTasksChanged }: ViewProps) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  // The open task for a load that is still on its way.
+  const openId = useRef(selectedId)
+  openId.current = selectedId
   const [showDone, setShowDone] = useState(true)
   const [newTitle, setNewTitle] = useState('')
   const { update, remove, edits } = useTaskActions(setTasks, onDeleted, onTasksChanged)
@@ -78,7 +81,7 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
       if (stale) return
       // A letter typed in the meantime is missing in the answer.
       if (edits.current !== before) return load()
-      setTasks((current) => reuseRows(current, keepTypedTitles(current, loaded)))
+      setTasks((current) => reuseRows(current, keepTypedTitle(current, loaded, openId.current)))
     }
     load()
     return () => {

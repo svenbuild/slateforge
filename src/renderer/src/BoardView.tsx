@@ -12,7 +12,7 @@ import { SortableContext, horizontalListSortingStrategy, useSortable, verticalLi
 import { CSS } from '@dnd-kit/utilities'
 import { Plus, Trash2 } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
-import { keepTypedTitles, moveId, placeRow, reuseRows, todayIso } from '../../shared/logic'
+import { keepTypedTitle, moveId, placeRow, reuseRows, todayIso } from '../../shared/logic'
 import type { Column, Task } from '../../shared/types'
 import { api } from './api'
 import { TaskPanel } from './TaskPanel'
@@ -170,6 +170,9 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
   const [columns, setColumns] = useState<Column[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  // The open task for a load that is still on its way.
+  const openId = useRef(selectedId)
+  openId.current = selectedId
   const [dragId, setDragId] = useState<string | null>(null)
   const [newColumnId, setNewColumnId] = useState<number | null>(null)
   const { update, remove, edits } = useTaskActions(setTasks, onDeleted, onTasksChanged)
@@ -181,7 +184,7 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
     // A letter typed in the meantime is missing in the answer.
     if (edits.current !== before) return reload()
     setColumns((current) => reuseRows(current, data.columns))
-    setTasks((current) => reuseRows(current, keepTypedTitles(current, data.tasks)))
+    setTasks((current) => reuseRows(current, keepTypedTitle(current, data.tasks, openId.current)))
   }, [item.id])
 
   useEffect(() => {

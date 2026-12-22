@@ -48,14 +48,13 @@ export function reuseRows<T extends { id: number }>(old: readonly T[], loaded: r
   })
 }
 
-// Freshly loaded tasks, but with the title as it is being typed. The stored
-// title has no spaces at its ends, and an empty one is called "Untitled".
-export function keepTypedTitles(old: readonly Task[], loaded: readonly Task[]): Task[] {
-  const typed = new Map(old.map((task) => [task.id, task.title]))
-  return loaded.map((task) => {
-    const title = typed.get(task.id)
-    return title !== undefined && task.title === (title.trim() || 'Untitled') ? { ...task, title } : task
-  })
+// Freshly loaded tasks, but the open one with its title as it is being typed.
+// The stored title has no spaces at its ends, and an empty one is "Untitled".
+export function keepTypedTitle(old: readonly Task[], loaded: readonly Task[], openId: number | null): Task[] {
+  const title = old.find((task) => task.id === openId)?.title
+  return loaded.map((task) =>
+    task.id === openId && title !== undefined && task.title === (title.trim() || 'Untitled') ? { ...task, title } : task
+  )
 }
 
 // ---- sidebar tree ----

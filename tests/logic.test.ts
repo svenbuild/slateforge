@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   descendantIds,
-  keepTypedTitles,
+  keepTypedTitle,
   makeSnippet,
   moveId,
   openTaskCounts,
@@ -112,12 +112,20 @@ describe('reuseRows', () => {
   })
 })
 
-describe('keepTypedTitles', () => {
-  it('keeps a title as it is typed, but takes a title changed elsewhere', () => {
-    const old = [task(1, { title: 'Milk ' }), task(2, { title: '' }), task(3, { title: 'Bread ' })]
-    const loaded = [task(1, { title: 'Milk', done: true }), task(2, { title: 'Untitled' }), task(3, { title: 'Rolls' }), task(4)]
-    expect(keepTypedTitles(old, loaded).map((entry) => entry.title)).toEqual(['Milk ', '', 'Rolls', 'Task 4'])
-    expect(keepTypedTitles(old, loaded)[0].done).toBe(true)
+describe('keepTypedTitle', () => {
+  const old = [task(1, { title: 'Milk ' }), task(2, { title: '' }), task(3, { title: 'Bread ' })]
+  const loaded = [task(1, { title: 'Milk', done: true }), task(2, { title: 'Untitled' }), task(3, { title: 'Rolls' }), task(4)]
+  const titles = (openId: number | null): string[] => keepTypedTitle(old, loaded, openId).map((entry) => entry.title)
+
+  it('keeps the title of the open task as it is typed', () => {
+    expect(titles(1)).toEqual(['Milk ', 'Untitled', 'Rolls', 'Task 4'])
+    expect(titles(2)).toEqual(['Milk', '', 'Rolls', 'Task 4'])
+    expect(keepTypedTitle(old, loaded, 1)[0].done).toBe(true)
+  })
+
+  it('takes every stored title when no task is open, and one changed elsewhere always', () => {
+    expect(titles(null)).toEqual(['Milk', 'Untitled', 'Rolls', 'Task 4'])
+    expect(titles(3)).toEqual(['Milk', 'Untitled', 'Rolls', 'Task 4'])
   })
 })
 
