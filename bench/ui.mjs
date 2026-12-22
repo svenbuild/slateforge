@@ -130,6 +130,14 @@ const moveMouse = (x, y) => async ({ page }) => {
   return page.evaluate(() => window.moveTime)
 }
 
+const freshPage = async (page, address) => {
+  await page.goto('about:blank')
+  await page.goto(address)
+  await page.waitForFunction(() => window.row?.('Small list') && document.querySelector('.task-row'))
+  // The text editor loads in the first quiet moment.
+  await page.waitForTimeout(400)
+}
+
 // `before` prepares and is not timed. `act` returns the time in the page.
 const scenarios = {
   'load the app': {
@@ -237,13 +245,28 @@ const scenarios = {
     before: ({ page }) => open(page, 'Small list', '.task-row'),
     act: ({ page }) => open(page, 'Big note', '.note-content p')
   },
+  // A fresh page each time: the version before got slower with every opened note.
   'open a note with 60 tables': {
-    before: ({ page }) => open(page, 'Small list', '.task-row'),
+    before: ({ page, address }) => freshPage(page, address),
     act: ({ page }) => open(page, 'Report with tables', '.note-content td')
   },
   'open a Markdown file with 60 tables': {
-    before: ({ page }) => open(page, 'Small list', '.task-row'),
+    before: ({ page, address }) => freshPage(page, address),
     act: ({ page }) => open(page, 'Report file', '.note-content td')
+  },
+  'after 50 opened notes: open a note with 60 tables': {
+    before: async ({ page, address }) => {
+      if (!(await page.evaluate(() => window.openedNotes === 50))) {
+        await freshPage(page, address)
+        for (let i = 0; i < 25; i += 1) {
+          await open(page, 'Small note', '.note-content')
+          await open(page, 'Big note', '.note-content')
+        }
+        await page.evaluate(() => void (window.openedNotes = 50))
+      }
+      await open(page, 'Small list', '.task-row')
+    },
+    act: ({ page }) => open(page, 'Report with tables', '.note-content td')
   },
   'delete an entry': {
     before: async (target) => {
