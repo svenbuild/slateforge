@@ -14,6 +14,7 @@ import { SearchDialog } from './SearchDialog'
 import { SettingsView } from './SettingsView'
 import { Sidebar } from './Sidebar'
 import { TrashView } from './TrashView'
+import { loadTextEditor } from './useTextEditor'
 import { ChoiceDialog, applyTheme, cleanMessage, isEditable, type Deleted, type ViewProps } from './ui'
 
 type View = { kind: 'item'; id: number } | { kind: 'overview' } | { kind: 'settings' } | { kind: 'trash' }
@@ -84,6 +85,15 @@ export function App() {
       if (startId !== null) openItem(startId, null, loaded)
     })
   }, [openItem])
+
+  // The first entry is on the screen: now the editor can load, so the first
+  // note does not have to wait for it.
+  const started = items !== null
+  useEffect(() => {
+    if (!started) return
+    const waiting = window.requestIdleCallback(() => void loadTextEditor().catch(() => {}))
+    return () => window.cancelIdleCallback(waiting)
+  }, [started])
 
   useEffect(refreshProgress, [refreshProgress, version])
 
