@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { todayIso, treeRows } from '../../shared/logic'
 import { ENTRY_TYPES, type Item, type ItemType, type Progress, type Task } from '../../shared/types'
 import { api } from './api'
@@ -20,6 +20,48 @@ function folderPath(itemOf: Map<number, Item>, item: Item): string {
   const before = folderPath(itemOf, parent)
   return before === '' ? parent.title : `${before} / ${parent.title}`
 }
+
+// The actions come in a ref, which stays the same while the functions in it are
+// always the newest. So a row is only drawn again when its own data changed.
+interface RowActions {
+  onOpen: (itemId: number, taskId?: number) => void
+  onComplete: (task: Task) => void
+}
+
+const DueRow = memo(function DueRow(props: { task: Task; item?: Item; today: string; actions: RefObject<RowActions> }) {
+  const { task, item, actions } = props
+  return (
+    <li className="task-row" onClick={() => actions.current.onOpen(task.itemId, task.id)}>
+      <Checkbox checked={false} onChange={() => actions.current.onComplete(task)} label={`Done: ${task.title}`} />
+      <span className="task-title">{task.title}</span>
+      {item && (
+        <span className="entry-chip">
+          <ItemIcon item={item} size={13} />
+          <span className="inline-text">{item.title}</span>
+        </span>
+      )}
+      <TaskMeta task={task} today={props.today} />
+    </li>
+  )
+})
+
+// How far one board or list is. `path` names the folders around it.
+const ProgressRow = memo(function ProgressRow(props: { item: Item; path: string; total: number; done: number; actions: RefObject<RowActions> }) {
+  const { item, path, total, done } = props
+  return (
+    <li onClick={() => props.actions.current.onOpen(item.id)}>
+      <ItemIcon item={item} />
+      <span className="progress-title">
+        {item.title}
+        {path !== '' && <span className="progress-path">{path}</span>}
+      </span>
+      <span className="progress-bar">
+        <span style={{ width: total === 0 ? 0 : `${(done / total) * 100}%` }} />
+      </span>
+      <span className="progress-text">{total === 0 ? 'No tasks' : `${done} of ${total} done`}</span>
+    </li>
+  )
+})
 
 // Start page: what is due soon in all boards and lists, and how far each one is.
 export function OverviewView(props: {
@@ -63,10 +105,12 @@ export function OverviewView(props: {
   const taskHolders = useMemo(
     () =>
       treeRows(items.map((item) => ({ ...item, collapsed: false })))
-        .map((row) => row.item)
+        .map((row) => itemOf.get(row.item.id) as Item)
         .filter((item) => item.type === 'board' || item.type === 'list'),
-    [items]
+    [items, itemOf]
   )
+  const actions = useRef<RowActions>(null!)
+  actions.current = { onOpen: props.onOpen, onComplete: complete }
   const dueLimit = useRowLimit(due.length)
   const holderLimit = useRowLimit(taskHolders.length)
 
@@ -105,22 +149,9 @@ export function OverviewView(props: {
                 <span className="count">{section.tasks.length}</span>
               </h3>
               <ul className="task-list">
-                {section.tasks.slice(0, Math.max(0, dueLimit - section.start)).map((task) => {
-                  const item = itemOf.get(task.itemId)
-                  return (
-                    <li key={task.id} className="task-row" onClick={() => props.onOpen(task.itemId, task.id)}>
-                      <Checkbox checked={false} onChange={() => complete(task)} label={`Done: ${task.title}`} />
-                      <span className="task-title">{task.title}</span>
-                      {item && (
-                        <span className="entry-chip">
-                          <ItemIcon item={item} size={13} />
-                          <span className="inline-text">{item.title}</span>
-                        </span>
-                      )}
-                      <TaskMeta task={task} today={today} />
-                    </li>
-                  )
-                })}
+                {section.tasks.slice(0, Math.max(0, dueLimit - section.start)).map((task) => (
+                  <DueRow key={task.id} task={task} item={itemOf.get(task.itemId)} today={today} actions={actions} />
+                ))}
               </ul>
             </div>
           ))}
@@ -132,20 +163,7 @@ export function OverviewView(props: {
           <ul className="progress-list">
             {taskHolders.slice(0, holderLimit).map((item) => {
               const { total, done } = progressOf.get(item.id) ?? { total: 0, done: 0 }
-              const path = folderPath(itemOf, item)
-              return (
-                <li key={item.id} onClick={() => props.onOpen(item.id)}>
-                  <ItemIcon item={item} />
-                  <span className="progress-title">
-                    {item.title}
-                    {path !== '' && <span className="progress-path">{path}</span>}
-                  </span>
-                  <span className="progress-bar">
-                    <span style={{ width: total === 0 ? 0 : `${(done / total) * 100}%` }} />
-                  </span>
-                  <span className="progress-text">{total === 0 ? 'No tasks' : `${done} of ${total} done`}</span>
-                </li>
-              )
+              return <ProgressRow key={item.id} item={item} path={folderPath(itemOf, item)} total={total} done={done} actions={actions} />
             })}
           </ul>
         </section>
