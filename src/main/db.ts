@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import { textOfHtml } from '../shared/logic'
 import {
   ITEM_TYPES,
   PRIORITIES,
@@ -182,9 +183,6 @@ const ACTIVE_TASKS = `
   JOIN live_items i ON i.id = t.item_id
   LEFT JOIN columns c ON c.id = t.column_id
   WHERE ${ACTIVE_IN_ENTRY}`
-
-// The few HTML codes that matter for the search text of a page.
-const HTML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' }
 
 // Commands that write, but change no entry, column or task that the search lists.
 const KEEPS_LISTS = new Set<keyof Store>([
@@ -651,12 +649,7 @@ export function createStore(db: DatabaseSync): Store {
     savePage(itemId, html) {
       if (activeItem(id(itemId)).type !== 'page') throw new Error('Not a page')
       // The text without tags is what the search looks through.
-      const plain = text(html, MAX_NOTE)
-        .replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, ' ')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => HTML_ENTITIES[name])
-        .replace(/\s+/g, ' ')
-        .trim()
+      const plain = textOfHtml(text(html, MAX_NOTE))
       transaction(db, () => {
         search.textChanged(itemId)
         runOnce('UPDATE pages SET html = ?, content_text = ? WHERE item_id = ?', html, plain, itemId)

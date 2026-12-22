@@ -9,6 +9,7 @@ import {
   resolveDrop,
   reuseRows,
   sortTasks,
+  textOfHtml,
   todayIso,
   treeRows,
   updateMessage
@@ -242,5 +243,33 @@ describe('updateMessage', () => {
     expect(updateMessage({ kind: 'ready', version: '1.0.1' }, true)).toBe('Version 1.0.1 is ready. It installs when Slateforge closes.')
     expect(updateMessage({ kind: 'ready', version: '1.0.1' }, false)).toBe('Version 1.0.1 is ready. Choose Restart now to install it.')
     expect(updateMessage({ kind: 'error', message: 'Could not check for updates.' }, true)).toBe('Could not check for updates.')
+  })
+})
+
+describe('textOfHtml', () => {
+  // How it was written before, in one expression each. Right, but very slow for some texts.
+  const simple = (html: string): string =>
+    html
+      .replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' })[name] as string)
+      .replace(/\s+/g, ' ')
+      .trim()
+  const parts = ['<', '>', 'a', '<b', '</p>', '<style>', '</style>', '<script x>', '</script>', '<STYLE>', '</Style>', '<styled>', ' ', '\n', '<>', '1 < 2', '&lt;', '&amp;lt;', 'ü']
+
+  it('gives the same as the simple expressions', () => {
+    let state = 11
+    const random = (below: number): number => (state = (state * 48271) % 2147483647) % below
+    for (let i = 0; i < 20000; i += 1) {
+      const html = Array.from({ length: 1 + random(14) }, () => parts[random(parts.length)]).join('')
+      expect(textOfHtml(html)).toBe(simple(html))
+    }
+  })
+
+  it('stays fast for long texts with signs that look like tags', () => {
+    const start = performance.now()
+    expect(textOfHtml('1 < 2 '.repeat(100_000))).toHaveLength(599_999)
+    textOfHtml('<style>a{}'.repeat(100_000))
+    expect(performance.now() - start).toBeLessThan(3000)
   })
 })

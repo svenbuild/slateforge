@@ -168,6 +168,49 @@ export function makeSnippet(text: string, query: string, radius = 40): Snippet {
   }
 }
 
+// ---- HTML pages ----
+
+// Changes the tags in a text. Without the part after the last ">", which holds
+// no complete tag: with many "<" in it the search would take minutes.
+export function replaceTags(html: string, tags: RegExp, change: (tag: string) => string): string {
+  const end = html.lastIndexOf('>') + 1
+  return html.slice(0, end).replace(tags, change) + html.slice(end)
+}
+
+// Takes out style and script blocks with everything in them. A block without
+// an end stays. Written as a loop, because one expression would look for the
+// missing end again from every start.
+function withoutBlocks(html: string): string {
+  const start = /<(style|script)\b/gi
+  const endless = new Set<string>()
+  let result = ''
+  let from = 0
+  for (let found = start.exec(html); found; found = start.exec(html)) {
+    const name = found[1].toLowerCase()
+    if (endless.has(name)) continue
+    const end = new RegExp(`</${name}>`, 'gi')
+    end.lastIndex = start.lastIndex
+    if (!end.exec(html)) {
+      endless.add(name)
+      continue
+    }
+    result += `${html.slice(from, found.index)} `
+    from = start.lastIndex = end.lastIndex
+  }
+  return result + html.slice(from)
+}
+
+// The few HTML codes that matter for the search text of a page.
+const HTML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' }
+
+// The text of a page without tags, for the search.
+export function textOfHtml(html: string): string {
+  return replaceTags(withoutBlocks(html), /<[^>]+>/g, () => ' ')
+    .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => HTML_ENTITIES[name])
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 export function todayIso(now = new Date()): string {
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')
