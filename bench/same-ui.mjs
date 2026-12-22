@@ -275,6 +275,11 @@ const steps = {
   },
   'delete a folder with content': async ({ page }) => {
     await page.locator('.sidebar-items').evaluate((list) => list.scrollTo(0, 0))
+    // Rows far away have no icons until they come near. The first folder must
+    // be complete, or its arrow is looked for further down.
+    await page.waitForTimeout(150)
+    const first = await page.locator('.sidebar-row:not(.pinned)').first().locator('.chevron').count()
+    if (first !== 1) throw new Error('The first folder has no arrow after scrolling')
     await page.locator('.sidebar-row:not(.pinned):has(.chevron)').nth(0).click({ button: 'right' })
     await page.locator('.item-menu .danger').click()
     await page.locator('.choice-dialog .danger').click()
