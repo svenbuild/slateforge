@@ -92,9 +92,14 @@ function Toolbar({ editor }: { editor: Editor }) {
 // parts of the text that are drawn with React. This editor has none.
 function EditorText({ editor }: { editor: Editor }) {
   const place = useRef<HTMLDivElement>(null)
+  // Set as soon as the text is in its place. React then runs all waiting
+  // effects at once, so the column widths and the write protection are there
+  // before the text is on the screen.
+  const [, setPlaced] = useState(false)
   useLayoutEffect(() => {
     place.current?.append(editor.view.dom)
     editor.view.updateRoot()
+    setPlaced(true)
   }, [editor])
   return <div ref={place} />
 }
