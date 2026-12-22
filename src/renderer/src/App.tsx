@@ -75,7 +75,8 @@ export function App() {
 
   // The open task counts next to the entries and on the overview.
   const refreshProgress = useCallback(() => {
-    api.listProgress().then(setProgress)
+    // A failure is not reported: the report loads everything again, also this.
+    api.listProgress().then(setProgress, () => {})
   }, [])
 
   useEffect(() => {

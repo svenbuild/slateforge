@@ -243,6 +243,9 @@ function start(): void {
     (updates ??= import('./updates').then(({ createUpdates }) =>
       createUpdates(app.getVersion(), store, (state) => mainWindow?.webContents.send('updates:changed', state))
     ))
+  // Also when the window never asks, because it fails to start: an update may
+  // be what repairs it.
+  if (app.isPackaged) setTimeout(() => void loadUpdates().catch(console.error), 5000)
   for (const method of UPDATE_METHODS) {
     ipcMain.handle(`updates:${method}`, async (event, ...args) => {
       checkSender(event.sender)
