@@ -7,7 +7,7 @@ declare global {
   }
 }
 
-const CHANGE_POLL_MS = 1000
+const CHANGE_POLL_MS = 250
 const KEY_STORE = 'slateforge-key'
 
 // The secret key comes in the address behind "#" when the app opens the
