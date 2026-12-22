@@ -13,8 +13,7 @@ const WATCH_MS = 1500
 const fileSource = (itemId: number): EditorSource => ({
   load: () => api.readFileText(itemId),
   parse: (text) => text,
-  save: (editor, blocking, previous) => {
-    const markdown = editor.getMarkdown()
+  save: (editor, blocking, previous, markdown = editor.getMarkdown()) => {
     if (!blocking) return { stored: markdown, done: api.writeFileText(itemId, markdown, previous) }
     api.writeFileTextSync(itemId, markdown, previous)
     return { stored: markdown, done: null }

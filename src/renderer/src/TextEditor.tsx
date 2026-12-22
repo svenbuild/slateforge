@@ -3,7 +3,7 @@ import { TableKit } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import { TableMap } from '@tiptap/pm/tables'
-import { EditorContent, useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react'
+import { useEditor, useEditorState, type Editor, type JSONContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import {
   Bold,
@@ -19,7 +19,7 @@ import {
   Strikethrough,
   type LucideIcon
 } from 'lucide-react'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PlainLink } from './plainLink'
 
 const SAVE_DELAY_MS = 400
@@ -37,8 +37,9 @@ export interface EditorSource {
   parse: (stored: string) => JSONContent | string | null
   // Saves the editor content. `previous` is the stored form before this
   // save. Returns the new stored form, and a promise that fails when the save
-  // failed (null when the save cannot be waited for).
-  save: (editor: Editor, blocking: boolean, previous: string) => { stored: string; done: Promise<unknown> | null }
+  // failed (null when the save cannot be waited for). `markdown` is the
+  // content as Markdown, when it is already known.
+  save: (editor: Editor, blocking: boolean, previous: string, markdown?: string) => { stored: string; done: Promise<unknown> | null }
 }
 
 interface Tool {
@@ -86,14 +87,27 @@ function Toolbar({ editor }: { editor: Editor }) {
   )
 }
 
+// Puts the text on the screen. The library has a component for this as well,
+// but it builds the whole text again when it appears and when it goes, for
+// parts of the text that are drawn with React. This editor has none.
+function EditorText({ editor }: { editor: Editor }) {
+  const place = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    place.current?.append(editor.view.dom)
+    editor.view.updateRoot()
+  }, [editor])
+  return <div ref={place} />
+}
+
 // The letters of a text, without spaces, signs and digits. Two Markdown texts
 // with the same letters say the same, however they are formatted.
 const lettersOf = (text: string): string => text.replace(/[^\p{L}]/gu, '')
 
 // True when the editor would not write back everything that is in the
 // Markdown text, for example because the text holds HTML that it drops.
-function losesText(editor: Editor, markdown: string): boolean {
-  return lettersOf(editor.getMarkdown()) !== lettersOf(markdown)
+// `written` is what the editor would write.
+function losesText(written: string, markdown: string): boolean {
+  return lettersOf(written) !== lettersOf(markdown)
 }
 
 // The Markdown writer turns every "&", "<" and ">" of the text into a code
@@ -136,17 +150,27 @@ function columnWidths(editor: Editor): number[][] {
 function fixColumnWidths(editor: Editor, remembered: number[][]): void {
   const { state, view } = editor
   const change = state.tr
+  const elements: (HTMLTableElement | null | undefined)[] = []
+  state.doc.descendants((node, position) => {
+    if (node.type.name !== 'table') return true
+    elements.push((view.nodeDOM(position) as HTMLElement | null)?.querySelector('table'))
+    return false
+  })
+  // Measured without line breaks, so a column starts as wide as its longest
+  // text needs (up to the limit), not squeezed by the window. All tables
+  // together: the browser lays out the whole text again after each change.
+  for (const element of elements) if (element) element.style.whiteSpace = 'nowrap'
+  const measured = elements.map((element) =>
+    Array.from(element?.querySelector('tr')?.children ?? [], (cell) =>
+      Math.min(MAX_START_WIDTH, Math.ceil(cell.getBoundingClientRect().width) + 2)
+    )
+  )
+  for (const element of elements) if (element) element.style.whiteSpace = ''
+
   let tableIndex = 0
   state.doc.descendants((table, tablePosition) => {
     if (table.type.name !== 'table') return true
-    // Measured without line breaks, so a column starts as wide as its
-    // longest text needs (up to the limit), not squeezed by the window.
-    const element = (view.nodeDOM(tablePosition) as HTMLElement | null)?.querySelector('table')
-    if (element) element.style.whiteSpace = 'nowrap'
-    const onScreen = Array.from(element?.querySelector('tr')?.children ?? [], (cell) =>
-      Math.min(MAX_START_WIDTH, Math.ceil(cell.getBoundingClientRect().width) + 2)
-    )
-    if (element) element.style.whiteSpace = ''
+    const onScreen = measured[tableIndex]
     const known = remembered[tableIndex] ?? []
     const widths = known.length === onScreen.length ? known : onScreen
     tableIndex += 1
@@ -167,7 +191,10 @@ function fixColumnWidths(editor: Editor, remembered: number[][]): void {
     })
     return false
   })
-  if (change.docChanged) view.dispatch(change.setMeta('addToHistory', false))
+  // Every cell is a step of its own. The search for new links would compare each
+  // step with all others, which takes seconds with many tables. A width cannot
+  // contain a link.
+  if (change.docChanged) view.dispatch(change.setMeta('addToHistory', false).setMeta('preventAutolink', true))
 }
 
 function readRemembered(key: string | undefined): number[][] {
@@ -222,6 +249,7 @@ export const TextEditor = memo(function TextEditor(props: {
     if (!dirty.current || !current || locked.current) return
     dirty.current = false
     const shownBefore = shown.current
+    let markdown: string | undefined
     if (props.layoutKey) {
       // Column widths of Markdown files are remembered here, not in the
       // file. If that fails, for example because the store is full, the
@@ -235,12 +263,12 @@ export const TextEditor = memo(function TextEditor(props: {
       }
       // A new column width changes nothing in the Markdown text. Then there
       // is nothing to write to the file.
-      const markdown = current.getMarkdown()
+      markdown = current.getMarkdown()
       if (markdown === shownBefore) return
       shown.current = markdown
     }
     const previous = stored.current
-    const saved = source.save(current, blocking, previous)
+    const saved = source.save(current, blocking, previous, markdown)
     stored.current = saved.stored
     saved.done?.catch((error: unknown) => {
       // Still unsaved: the next change or closing the window tries again.
@@ -265,6 +293,9 @@ export const TextEditor = memo(function TextEditor(props: {
     content: initial ?? '',
     ...(typeof initial === 'string' ? { contentType: 'markdown' as const } : {}),
     editable: !props.readOnly,
+    // Compares the steps of a change in the same way, only to report deleted
+    // parts of the text. Nothing here listens to that.
+    enableCoreExtensions: { delete: false },
     onBeforeCreate: ({ editor: created }) => keepPlainSigns(created),
     editorProps: {
       attributes: { class: 'note-content', spellcheck: 'false' },
@@ -294,8 +325,8 @@ export const TextEditor = memo(function TextEditor(props: {
   // Set when the editor would lose text. Then nothing is ever saved.
   const locked = useRef(false)
   const [lossy, setLossy] = useState(false)
-  const protectText = (content: JSONContent | string | null): void => {
-    locked.current = props.protect === true && typeof content === 'string' && losesText(editor, content)
+  const protectText = (content: JSONContent | string | null, written = ''): void => {
+    locked.current = props.protect === true && typeof content === 'string' && losesText(written, content)
     setLossy(locked.current)
     editor.setEditable(!props.readOnly && !locked.current)
   }
@@ -305,10 +336,11 @@ export const TextEditor = memo(function TextEditor(props: {
     loading.current = true
     touched.current = false
     fixColumnWidths(editor, remembered)
-    if (props.layoutKey) shown.current = editor.getMarkdown()
+    const written = props.layoutKey || props.protect ? editor.getMarkdown() : ''
+    shown.current = written
     // Adjustments that follow at once still belong to the loading.
     window.setTimeout(() => (loading.current = false), 0)
-    protectText(content)
+    protectText(content, written)
   }
   useEffect(() => settle(initial), [])
 
@@ -367,7 +399,7 @@ export const TextEditor = memo(function TextEditor(props: {
         </p>
       )}
       <div className="view-body note-body" onClick={(event) => event.target === event.currentTarget && editor.commands.focus('end')}>
-        <EditorContent editor={editor} />
+        <EditorText editor={editor} />
       </div>
     </div>
   )
