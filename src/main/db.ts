@@ -1,6 +1,5 @@
 import { resolve } from 'node:path'
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
-import { makeSnippet } from '../shared/logic'
 import {
   ITEM_TYPES,
   PRIORITIES,
@@ -11,12 +10,12 @@ import {
   type Column,
   type Item,
   type ItemType,
-  type SearchResult,
   type Task,
   type Theme,
   type TrashEntry,
   type TrashKind
 } from '../shared/types'
+import { createSearch } from './search'
 
 // The part of the API that only needs the database.
 export type Store = Omit<
@@ -39,8 +38,6 @@ type Row = Record<string, unknown>
 const MAX_TITLE = 500
 const MAX_TEXT = 100_000
 const MAX_NOTE = 20_000_000
-// Per kind of result (entries and tasks), so one kind cannot crowd out the other.
-const SEARCH_LIMIT = 25
 
 export const MIGRATIONS = [
   `
@@ -189,6 +186,16 @@ const ACTIVE_TASKS = `
 // The few HTML codes that matter for the search text of a page.
 const HTML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' }
 
+// Commands that write, but change no entry, column or task that the search lists.
+const KEEPS_LISTS = new Set<keyof Store>([
+  'saveNote',
+  'savePage',
+  'setNoteMarkdown',
+  'setLastItem',
+  'setTheme',
+  'setInstallUpdatesAutomatically'
+])
+
 const TABLES: Record<TrashKind, string> = { item: 'items', column: 'columns', task: 'tasks' }
 
 export function openDatabase(file: string): DatabaseSync {
@@ -197,10 +204,6 @@ export function openDatabase(file: string): DatabaseSync {
   // The app and the command line tool may use the file at the same time, so
   // a write waits a moment when the other one is writing.
   db.exec('PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = OFF;')
-  // SQLite only lowercases ASCII, so search uses the JavaScript version.
-  db.function('ulower', { deterministic: true }, (value) =>
-    typeof value === 'string' ? value.toLowerCase() : value
-  )
   migrate(db)
   db.exec('PRAGMA foreign_keys = ON;')
   return db
@@ -337,6 +340,8 @@ export function createStore(db: DatabaseSync): Store {
   const count = (sql: string, ...params: (string | number | null)[]): number =>
     Number(get(sql, ...params)?.n ?? 0)
 
+  const search = createSearch(prepare)
+
   function nextPosition(table: string, where: string, ...params: (string | number | null)[]): number {
     return count(`SELECT COALESCE(MAX(position), -1) + 1 AS n FROM ${table} WHERE ${where}`, ...params)
   }
@@ -422,6 +427,8 @@ export function createStore(db: DatabaseSync): Store {
           now(),
           now()
         )
+        // A new entry can get the id of one that was deleted forever.
+        search.textChanged(itemId)
         if (type === 'note') run('INSERT INTO notes (item_id) VALUES (?)', itemId)
         if (type === 'page') run('INSERT INTO pages (item_id) VALUES (?)', itemId)
         if (type === 'file') run('INSERT INTO files (item_id) VALUES (?)', itemId)
@@ -607,6 +614,7 @@ export function createStore(db: DatabaseSync): Store {
       text(contentJson, MAX_NOTE)
       text(contentText, MAX_NOTE)
       transaction(db, () => {
+        search.textChanged(itemId)
         run('UPDATE notes SET content_json = ?, content_text = ? WHERE item_id = ?', contentJson, contentText, itemId)
         run('UPDATE items SET updated_at = ? WHERE id = ?', now(), itemId)
       })
@@ -647,6 +655,7 @@ export function createStore(db: DatabaseSync): Store {
         .replace(/\s+/g, ' ')
         .trim()
       transaction(db, () => {
+        search.textChanged(itemId)
         run('UPDATE pages SET html = ?, content_text = ? WHERE item_id = ?', html, plain, itemId)
         run('UPDATE items SET updated_at = ? WHERE id = ?', now(), itemId)
       })
@@ -676,59 +685,13 @@ export function createStore(db: DatabaseSync): Store {
 
     search(rawQuery) {
       const query = text(rawQuery, MAX_TITLE).trim()
-      if (query === '') return []
-      const needle = query.toLowerCase()
-      const results: SearchResult[] = []
-
-      const items = all(
-        `SELECT i.id, i.type, i.title, COALESCE(n.content_text, p.content_text, '') AS body
-         FROM live_items i LEFT JOIN notes n ON n.item_id = i.id LEFT JOIN pages p ON p.item_id = i.id
-         WHERE i.type <> 'folder'
-           AND (instr(ulower(i.title), ?) > 0 OR instr(ulower(COALESCE(n.content_text, p.content_text, '')), ?) > 0)
-         ORDER BY instr(ulower(i.title), ?) = 0, i.position, i.id
-         LIMIT ?`,
-        needle,
-        needle,
-        needle,
-        SEARCH_LIMIT
-      )
-      for (const row of items) {
-        const body = row.body as string
-        results.push({
-          kind: 'item',
-          itemId: row.id as number,
-          itemType: row.type as ItemType,
-          itemTitle: row.title as string,
-          taskId: null,
-          title: row.title as string,
-          snippet: body.toLowerCase().includes(needle) ? makeSnippet(body, query) : null
-        })
+      // The search window starts with an empty text. That is the moment to read
+      // everything, so the first letter does not have to wait for it.
+      if (query === '') {
+        search.prepare()
+        return []
       }
-
-      const tasks = all(
-        `SELECT t.id, t.title, t.description, i.id AS item_id, i.type, i.title AS item_title
-         ${ACTIVE_TASKS}
-           AND (instr(ulower(t.title), ?) > 0 OR instr(ulower(t.description), ?) > 0)
-         ORDER BY instr(ulower(t.title), ?) = 0, t.updated_at DESC
-         LIMIT ?`,
-        needle,
-        needle,
-        needle,
-        SEARCH_LIMIT
-      )
-      for (const row of tasks) {
-        const description = row.description as string
-        results.push({
-          kind: 'task',
-          itemId: row.item_id as number,
-          itemType: row.type as ItemType,
-          itemTitle: row.item_title as string,
-          taskId: row.id as number,
-          title: row.title as string,
-          snippet: description.toLowerCase().includes(needle) ? makeSnippet(description, query) : null
-        })
-      }
-      return results
+      return search.find(query)
     },
 
     // The trash only shows things whose parents still exist. Things below a
@@ -830,6 +793,7 @@ export function createStore(db: DatabaseSync): Store {
       const work = (): void => {
         result = command(...args)
       }
+      if (!reads && !KEEPS_LISTS.has(name)) search.listsChanged()
       transaction(db, work, reads ? 'BEGIN' : 'BEGIN IMMEDIATE')
       return result
     }
