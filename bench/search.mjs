@@ -70,6 +70,8 @@ for (let run = 0; run < RUNS + 1; run += 1) {
       // "zebra" is nowhere, so after it every text has been read.
       if (word === 'zebra' && run > 0) addSample(memory, 'memory kept after the search', side, Math.max(0.001, mb() - empty))
 
+      // PAUSES=0 leaves out the part with pauses, which takes most of the time.
+      if (process.env.PAUSES === '0') continue
       // The same with the pauses of a fast typist.
       const typed = createStore(db)
       const opened = await watch(BEFORE_TYPING_MS, () => typed.search(''))

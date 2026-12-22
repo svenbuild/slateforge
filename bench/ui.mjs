@@ -135,7 +135,7 @@ const freshPage = async (page, address) => {
   await page.goto(address)
   await page.waitForFunction(() => window.row?.('Small list') && document.querySelector('.task-row'))
   // The text editor loads in the first quiet moment.
-  await page.waitForTimeout(400)
+  await page.waitForTimeout(250)
 }
 
 // `before` prepares and is not timed. `act` returns the time in the page.
