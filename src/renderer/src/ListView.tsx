@@ -1,4 +1,4 @@
-import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
@@ -7,7 +7,7 @@ import { moveId, reorderSubset, reuseRows, sortTasks, todayIso } from '../../sha
 import type { SortMode, Task } from '../../shared/types'
 import { api } from './api'
 import { TaskPanel } from './TaskPanel'
-import { Checkbox, TaskMeta, ViewHeader, useRowLimit, useSameIds, useScrollToSelected, useTaskActions, type ViewProps } from './ui'
+import { Checkbox, TaskMeta, ViewHeader, useDragSensors, useRowLimit, useSameIds, useScrollToSelected, useTaskActions, type ViewProps } from './ui'
 
 interface RowActions {
   onOpen: (task: Task) => void
@@ -68,7 +68,7 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
   const [showDone, setShowDone] = useState(true)
   const [newTitle, setNewTitle] = useState('')
   const { update, remove, edits } = useTaskActions(setTasks, onDeleted, onTasksChanged)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const sensors = useDragSensors()
 
   useEffect(() => {
     let stale = false

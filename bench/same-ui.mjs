@@ -198,7 +198,8 @@ const steps = {
   'open a task from the search': async ({ page }) => {
     await page.keyboard.press('Control+k')
     await page.keyboard.type('typed card')
-    await page.locator('.search-name mark', { hasText: /^typed card$/ }).first().waitFor()
+    // The first result, which Enter opens.
+    await page.locator('.search-results li:first-child .search-name mark', { hasText: /^typed card$/ }).waitFor()
     await page.keyboard.press('Enter')
     await page.locator('.card.selected').waitFor()
   },
@@ -315,7 +316,13 @@ const first = Math.max(0, names.indexOf(process.env.FROM))
 const last = names.includes(process.env.TO) ? names.indexOf(process.env.TO) : names.length - 1
 for (const name of names.slice(first, last + 1)) {
   const step = steps[name]
-  const during = await Promise.all(sides.map((target) => step(target)))
+  const during = await Promise.all(
+    sides.map((target) =>
+      step(target).catch((error) => {
+        throw new Error(`"${name}" failed on the side "${target.side}": ${error.message}`)
+      })
+    )
+  )
   // Until nothing moves any more.
   await Promise.all(sides.map(({ page }) => page.waitForTimeout(250)))
   const notice = (page) => page.evaluate(() => document.querySelector('.toast')?.textContent ?? '')

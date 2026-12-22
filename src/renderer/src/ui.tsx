@@ -1,3 +1,4 @@
+import { PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { Check, ExternalLink, Flag } from 'lucide-react'
 import { startTransition, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { makeSnippet, todayIso } from '../../shared/logic'
@@ -240,6 +241,11 @@ export function useScrollToSelected(selectedId: number | null, loaded: boolean):
     document.querySelector('.task-row.selected, .card.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [selectedId, loaded])
 }
+
+// A click becomes a drag after 5 pixels. These options must stay the same
+// object: with new ones the drag and drop library draws every row again.
+const DRAG_OPTIONS = { activationConstraint: { distance: 5 } }
+export const useDragSensors = (): ReturnType<typeof useSensors> => useSensors(useSensor(PointerSensor, DRAG_OPTIONS))
 
 // How many rows of a long list to draw. It starts with a screen full of rows.
 // The others follow in small steps, and the app reacts in between. `needed` is

@@ -1,10 +1,7 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
   useDraggable,
-  useSensor,
-  useSensors,
   type DragEndEvent,
   type DragMoveEvent
 } from '@dnd-kit/core'
@@ -25,7 +22,7 @@ import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'reac
 import { openTaskCounts, resolveDrop, treeRows, type DropMode } from '../../shared/logic'
 import { ITEM_TYPES, type Item, type ItemPatch, type ItemType, type Progress } from '../../shared/types'
 import { COLORS, ICONS, ItemIcon, TYPE_LABEL, colorKey, iconKey } from './icons'
-import { InlineEdit, useRowLimit } from './ui'
+import { InlineEdit, useDragSensors, useRowLimit } from './ui'
 
 const INDENT_PX = 16
 // Height of a row, like in styles.css.
@@ -290,7 +287,7 @@ export function Sidebar(props: {
   const [drop, setDrop] = useState<Drop | null>(null)
   // Place of the "New" menu on screen while it is open.
   const [newMenu, setNewMenu] = useState<{ top: number; left: number } | null>(null)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const sensors = useDragSensors()
   // Where the mouse really is. The drag events only report a distance, and
   // that distance is wrong once the list has scrolled during a drag.
   const pointer = useRef({ x: 0, y: 0 })

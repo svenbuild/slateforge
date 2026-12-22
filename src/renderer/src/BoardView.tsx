@@ -1,11 +1,8 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
   closestCenter,
   pointerWithin,
-  useSensor,
-  useSensors,
   type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
@@ -19,7 +16,7 @@ import { moveId, placeRow, reuseRows, todayIso } from '../../shared/logic'
 import type { Column, Task } from '../../shared/types'
 import { api } from './api'
 import { TaskPanel } from './TaskPanel'
-import { Checkbox, InlineEdit, TaskMeta, ViewHeader, useRowLimit, useSameIds, useScrollToSelected, useTaskActions, type ViewProps } from './ui'
+import { Checkbox, InlineEdit, TaskMeta, ViewHeader, useDragSensors, useRowLimit, useSameIds, useScrollToSelected, useTaskActions, type ViewProps } from './ui'
 
 // Drag ids are strings so columns and tasks cannot be mixed up.
 const columnDragId = (id: number): string => `column-${id}`
@@ -176,7 +173,7 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
   const [dragId, setDragId] = useState<string | null>(null)
   const [newColumnId, setNewColumnId] = useState<number | null>(null)
   const { update, remove, edits } = useTaskActions(setTasks, onDeleted, onTasksChanged)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const sensors = useDragSensors()
 
   const reload = useCallback(async (): Promise<void> => {
     const before = edits.current
