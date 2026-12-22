@@ -5,7 +5,8 @@ import type { ItemType, SearchResult } from '../shared/types'
 // Per kind of result (entries and tasks), so one kind cannot crowd out the other.
 const SEARCH_LIMIT = 25
 // The texts are only kept for a while after the last search, and only up to
-// this many letters. Texts beyond that are read again by every search.
+// this many letters, tasks included. What is beyond that is read again by
+// every search.
 const KEEP_MS = 60_000
 const MAX_KEPT = 25_000_000
 // How long the app may be busy at a time while it reads the texts ahead.
@@ -83,7 +84,7 @@ export function createSearch(prepareStatement: (sql: string) => StatementSync): 
     let text = texts.get(entry.id)
     if (text === undefined) {
       text = readText(entry).toLowerCase()
-      if (kept + text.length <= MAX_KEPT) {
+      if (kept + taskLetters + text.length <= MAX_KEPT) {
         texts.set(entry.id, text)
         kept += text.length
       }

@@ -337,6 +337,9 @@ export function createStore(db: DatabaseSync): Store {
     prepare(sql).get(...params) as Row | undefined
   const run = (sql: string, ...params: (string | number | null)[]): number =>
     Number(prepare(sql).run(...params).lastInsertRowid)
+  // For texts that can be very long: a statement that is kept also keeps the
+  // last values it was given.
+  const runOnce = (sql: string, ...params: (string | number | null)[]): void => void db.prepare(sql).run(...params)
   const count = (sql: string, ...params: (string | number | null)[]): number =>
     Number(get(sql, ...params)?.n ?? 0)
 
@@ -615,7 +618,7 @@ export function createStore(db: DatabaseSync): Store {
       text(contentText, MAX_NOTE)
       transaction(db, () => {
         search.textChanged(itemId)
-        run('UPDATE notes SET content_json = ?, content_text = ? WHERE item_id = ?', contentJson, contentText, itemId)
+        runOnce('UPDATE notes SET content_json = ?, content_text = ? WHERE item_id = ?', contentJson, contentText, itemId)
         run('UPDATE items SET updated_at = ? WHERE id = ?', now(), itemId)
       })
     },
@@ -656,7 +659,7 @@ export function createStore(db: DatabaseSync): Store {
         .trim()
       transaction(db, () => {
         search.textChanged(itemId)
-        run('UPDATE pages SET html = ?, content_text = ? WHERE item_id = ?', html, plain, itemId)
+        runOnce('UPDATE pages SET html = ?, content_text = ? WHERE item_id = ?', html, plain, itemId)
         run('UPDATE items SET updated_at = ? WHERE id = ?', now(), itemId)
       })
     },
