@@ -9,7 +9,8 @@ const SEARCH_LIMIT = 25
 // every search.
 const KEEP_MS = 60_000
 const MAX_KEPT = 25_000_000
-// How long the app may be busy at a time while it reads the texts ahead.
+// About how long the app is busy at a time while it reads the texts ahead. With
+// thousands of entries, reading their titles takes some milliseconds longer.
 const SLICE_MS = 5
 const TASKS_AT_ONCE = 1000
 const SNIPPET_RADIUS = 40

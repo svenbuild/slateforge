@@ -309,7 +309,12 @@ const differentPixels = (pictures) =>
 
 let different = 0
 let compared = 0
-for (const [name, step] of Object.entries(steps)) {
+// FROM and TO name the first and the last step, to look at a part only.
+const names = Object.keys(steps)
+const first = Math.max(0, names.indexOf(process.env.FROM))
+const last = names.includes(process.env.TO) ? names.indexOf(process.env.TO) : names.length - 1
+for (const name of names.slice(first, last + 1)) {
+  const step = steps[name]
   const views = await Promise.all(
     sides.map(async (target) => {
       const during = await step(target)
@@ -335,5 +340,5 @@ for (const [name, step] of Object.entries(steps)) {
   // After a difference in the data everything else would differ as well.
   if (views[0].data !== views[1].data) break
 }
-console.log(`${Object.keys(steps).length} steps, ${compared} comparisons, ${different} different.`)
+console.log(`${last - first + 1} steps, ${compared} comparisons, ${different} different.`)
 process.exit(different === 0 ? 0 : 1)
