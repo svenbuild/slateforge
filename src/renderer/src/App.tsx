@@ -1,6 +1,6 @@
 import { Search, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { placeRow } from '../../shared/logic'
+import { placeRow, reuseRows } from '../../shared/logic'
 import type { Item, ItemPatch, ItemType, Progress, SearchResult, UpdateState } from '../../shared/types'
 import iconUrl from '../../../assets/icon.svg'
 import { api, inBrowser } from './api'
@@ -14,6 +14,7 @@ import { SearchDialog } from './SearchDialog'
 import { SettingsView } from './SettingsView'
 import { Sidebar } from './Sidebar'
 import { TrashView } from './TrashView'
+import { loadTextEditor } from './useTextEditor'
 import { ChoiceDialog, applyTheme, cleanMessage, isEditable, type Deleted, type ViewProps } from './ui'
 
 type View = { kind: 'item'; id: number } | { kind: 'overview' } | { kind: 'settings' } | { kind: 'trash' }
@@ -50,6 +51,9 @@ export function App() {
   const itemsRef = useRef<Item[]>([])
   itemsRef.current = items ?? []
 
+  // Shows freshly loaded entries. Only those that changed are drawn again.
+  const showItems = useCallback((loaded: Item[]) => setItems((current) => reuseRows(current ?? [], loaded)), [])
+
   const updateItem = useCallback((id: number, patch: ItemPatch) => {
     setItems((current) => (current ?? []).map((item) => (item.id === id ? { ...item, ...patch } : item)))
     api.updateItem(id, patch)
@@ -61,11 +65,9 @@ export function App() {
       setView({ kind: 'item', id })
       setFocusTask(taskId === null ? null : { taskId })
       api.setLastItem(id)
-      let folder = list.find((item) => item.id === list.find((entry) => entry.id === id)?.parentId)
-      while (folder) {
+      const folderOf = (child?: Item): Item | undefined => list.find((item) => item.id === child?.parentId)
+      for (let folder = folderOf(list.find((item) => item.id === id)); folder; folder = folderOf(folder)) {
         if (folder.collapsed) updateItem(folder.id, { collapsed: false })
-        const parentId = folder.parentId
-        folder = list.find((item) => item.id === parentId)
       }
     },
     [updateItem]
@@ -73,7 +75,8 @@ export function App() {
 
   // The open task counts next to the entries and on the overview.
   const refreshProgress = useCallback(() => {
-    api.listProgress().then(setProgress)
+    // A failure is not reported: the report loads everything again, also this.
+    api.listProgress().then(setProgress, () => {})
   }, [])
 
   useEffect(() => {
@@ -87,14 +90,25 @@ export function App() {
     })
   }, [openItem])
 
+  // The first entry is on the screen: now the editor can load, so the first
+  // note does not have to wait for it. The question about updates loads much
+  // code in the main process, so it also waits until here.
+  const started = items !== null
+  useEffect(() => {
+    if (!started) return
+    const waiting = window.requestIdleCallback(() => {
+      void loadTextEditor().catch(() => {})
+      void api.updates?.getState().then(setUpdateState)
+    })
+    return () => window.cancelIdleCallback(waiting)
+  }, [started])
+
   useEffect(refreshProgress, [refreshProgress, version])
 
   // Update notices come only from the installed app window.
   useEffect(() => {
     if (!api.updates) return
-    const unsubscribe = api.updates.onChange(setUpdateState)
-    void api.updates.getState().then(setUpdateState)
-    return unsubscribe
+    return api.updates.onChange(setUpdateState)
   }, [])
 
   useEffect(() => {
@@ -111,7 +125,7 @@ export function App() {
         // Items and views change together, so a view of a deleted entry closes
         // before it would try to load again.
         api.listItems().then((loaded) => {
-          setItems(loaded)
+          showItems(loaded)
           setVersion((current) => current + 1)
         })
       }),
@@ -124,7 +138,7 @@ export function App() {
       console.error(event.reason)
       const reason = event.reason instanceof Error ? cleanMessage(event.reason.message) : 'Something went wrong.'
       setToast({ text: `${reason} The data was loaded again.`, canUndo: false })
-      api.listItems().then(setItems, () => {})
+      api.listItems().then(showItems, () => {})
       setVersion((current) => current + 1)
     }
     window.addEventListener('unhandledrejection', onFailure)
@@ -141,7 +155,7 @@ export function App() {
     if (!last) return
     await api.restore(last.kind, last.id)
     const loaded = await api.listItems()
-    setItems(loaded)
+    showItems(loaded)
     setVersion((current) => current + 1)
     const restored = loaded.find((item) => last.kind === 'item' && item.id === last.id)
     if (restored && restored.type !== 'folder') openItem(restored.id, null, loaded)
@@ -252,7 +266,7 @@ export function App() {
     setFolderToDelete(null)
     await api.deleteItem(item.id, keepContent)
     const loaded = await api.listItems()
-    setItems(loaded)
+    showItems(loaded)
     // The open entry may have been deleted, alone or together with its folder.
     setView((current) =>
       current.kind === 'item' && !loaded.some((other) => other.id === current.id) ? { kind: 'overview' } : current
@@ -272,7 +286,7 @@ export function App() {
   const onTrashChanged = async (): Promise<void> => {
     undoStack.current = []
     setToast(null)
-    setItems(await api.listItems())
+    showItems(await api.listItems())
     setVersion((current) => current + 1)
   }
 

@@ -126,7 +126,7 @@ export function writeText(path: string, text: string, expected: string): void {
   if (fileKind(path) !== 'markdown' || fileKind(real) !== 'markdown') throw new Error('Only Markdown files can be changed.')
   const current = readTextNow(real)
   if (withoutMark(current) !== expected) {
-    throw new Error('The file was changed by another program. Open it again to see the new text.')
+    throw new Error('The file was changed by another program. Your last changes are not saved. Copy them before you leave this view.')
   }
   // The new text first goes into a file next to the real one, which then
   // takes its place. If writing fails half way, the old file is untouched.

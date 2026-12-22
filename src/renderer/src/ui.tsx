@@ -1,5 +1,6 @@
+import { PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { Check, ExternalLink, Flag } from 'lucide-react'
-import { useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { startTransition, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { makeSnippet, todayIso } from '../../shared/logic'
 import type { Item, ItemPatch, Task, TaskPatch, Theme, TrashKind } from '../../shared/types'
 import { api, inBrowser } from './api'
@@ -185,8 +186,12 @@ export function Checkbox({ checked, onChange, label }: { checked: boolean; onCha
   )
 }
 
-export function formatDue(date: string): string {
-  const today = todayIso()
+// Made only once, because making one takes longer than using it. A day has no
+// time zone, so UTC on both sides also holds when the zone of Windows changes.
+const DAY_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const DAY_YEAR_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+
+export function formatDue(date: string, today: string): string {
   const shifted = (days: number): string => {
     const day = new Date()
     day.setDate(day.getDate() + days)
@@ -197,16 +202,13 @@ export function formatDue(date: string): string {
   if (date === shifted(-1)) return 'Yesterday'
   const [year, month, day] = date.split('-').map(Number)
   const sameYear = year === new Date().getFullYear()
-  return new Date(year, month - 1, day).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: sameYear ? undefined : 'numeric'
-  })
+  return (sameYear ? DAY_FORMAT : DAY_YEAR_FORMAT).format(Date.UTC(year, month - 1, day))
 }
 
 // Small line below a task title: priority (only when not medium) and due date.
-export function TaskMeta({ task }: { task: Task }) {
-  const overdue = task.dueDate !== null && !task.done && task.dueDate < todayIso()
+// `today` is given, so rows that are only drawn after a change also follow a new day.
+export function TaskMeta({ task, today }: { task: Task; today: string }) {
+  const overdue = task.dueDate !== null && !task.done && task.dueDate < today
   if (task.priority === 'medium' && task.dueDate === null) return null
   return (
     <span className="task-meta">
@@ -216,7 +218,7 @@ export function TaskMeta({ task }: { task: Task }) {
           {task.priority === 'high' ? 'High' : 'Low'}
         </span>
       )}
-      {task.dueDate !== null && <span className={`pill ${overdue ? 'overdue' : ''}`}>{formatDue(task.dueDate)}</span>}
+      {task.dueDate !== null && <span className={`pill ${overdue ? 'overdue' : ''}`}>{formatDue(task.dueDate, today)}</span>}
     </span>
   )
 }
@@ -241,13 +243,48 @@ export function useScrollToSelected(selectedId: number | null, loaded: boolean):
   }, [selectedId, loaded])
 }
 
+// A click becomes a drag after 5 pixels. These options must stay the same
+// object: with new ones the drag and drop library draws every row again.
+const DRAG_OPTIONS = { activationConstraint: { distance: 5 } }
+export const useDragSensors = (): ReturnType<typeof useSensors> => useSensors(useSensor(PointerSensor, DRAG_OPTIONS))
+
+// How many rows of a long list to draw. It starts with a screen full of rows.
+// The others follow in small steps, and the app reacts in between. `needed` is
+// a number of rows that must be there at once. A new `key` starts from the top.
+const FIRST_ROWS = 80
+const MORE_ROWS = 200
+export function useRowLimit(count: number, key?: unknown, needed = 0): number {
+  const [state, setState] = useState({ key, limit: FIRST_ROWS })
+  const limit = state.key === key ? state.limit : FIRST_ROWS
+  useEffect(() => {
+    if (count === 0 || limit === Infinity) return
+    const next = limit + MORE_ROWS
+    startTransition(() => setState({ key, limit: next < count ? next : Infinity }))
+  }, [limit, count, key])
+  return Math.max(limit, needed)
+}
+
+// The ids of the rows. It stays the same array as long as the ids in it are the
+// same: a new array makes the drag and drop library draw every row again.
+export function useSameIds(rows: readonly { id: number }[]): number[] {
+  const ids = useRef<number[]>([])
+  if (ids.current.length !== rows.length || rows.some((row, index) => row.id !== ids.current[index])) {
+    ids.current = rows.map((row) => row.id)
+  }
+  return ids.current
+}
+
 // Change and delete tasks in the local state and in the database.
 export function useTaskActions(
   setTasks: Dispatch<SetStateAction<Task[]>>,
   onDeleted: (deleted: Deleted) => void,
   onTasksChanged: () => void
 ) {
+  // Counts the changes made here, so a view that loads its tasks at the same
+  // moment can tell that the answer does not know them all yet.
+  const edits = useRef(0)
   const update = (id: number, patch: TaskPatch): void => {
+    edits.current += 1
     setTasks((tasks) => tasks.map((task) => (task.id === id ? { ...task, ...patch } : task)))
     api.updateTask(id, patch)
     if (patch.done !== undefined) onTasksChanged()
@@ -258,5 +295,5 @@ export function useTaskActions(
     onDeleted({ kind: 'task', id: task.id, title: task.title })
     onTasksChanged()
   }
-  return { update, remove }
+  return { update, remove, edits }
 }

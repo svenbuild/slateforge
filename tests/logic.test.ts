@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
   descendantIds,
+  keepTypedTitle,
   makeSnippet,
   moveId,
+  openTaskCounts,
   placeRow,
   reorderSubset,
   resolveDrop,
+  reuseRows,
   sortTasks,
+  textOfHtml,
   todayIso,
   treeRows,
   updateMessage
@@ -96,6 +100,35 @@ describe('placeRow', () => {
   })
 })
 
+describe('reuseRows', () => {
+  it('keeps the old object of every row that is still the same', () => {
+    const old = [task(1), task(2), task(3)]
+    const loaded = [task(3), task(2, { title: 'New title' }), task(4)]
+    const rows = reuseRows(old, loaded)
+    expect(rows).toEqual(loaded)
+    expect(rows[0]).toBe(old[2])
+    expect(rows[1]).toBe(loaded[1])
+    expect(rows[2]).toBe(loaded[2])
+  })
+})
+
+describe('keepTypedTitle', () => {
+  const old = [task(1, { title: 'Milk ' }), task(2, { title: '' }), task(3, { title: 'Bread ' })]
+  const loaded = [task(1, { title: 'Milk', done: true }), task(2, { title: 'Untitled' }), task(3, { title: 'Rolls' }), task(4)]
+  const titles = (openId: number | null): string[] => keepTypedTitle(old, loaded, openId).map((entry) => entry.title)
+
+  it('keeps the title of the open task as it is typed', () => {
+    expect(titles(1)).toEqual(['Milk ', 'Untitled', 'Rolls', 'Task 4'])
+    expect(titles(2)).toEqual(['Milk', '', 'Rolls', 'Task 4'])
+    expect(keepTypedTitle(old, loaded, 1)[0].done).toBe(true)
+  })
+
+  it('takes every stored title when no task is open, and one changed elsewhere always', () => {
+    expect(titles(null)).toEqual(['Milk', 'Untitled', 'Rolls', 'Task 4'])
+    expect(titles(3)).toEqual(['Milk', 'Untitled', 'Rolls', 'Task 4'])
+  })
+})
+
 describe('sidebar tree', () => {
   const item = (id: number, parentId: number | null, type: Item['type'] = 'list', collapsed = false): Item => ({
     id,
@@ -136,6 +169,16 @@ describe('sidebar tree', () => {
   it('finds everything inside a folder', () => {
     expect(descendantIds(items, 1)).toEqual([2, 3, 6])
     expect(descendantIds(items, 7)).toEqual([])
+  })
+
+  it('adds the open tasks of an entry to all folders around it', () => {
+    const progress = [
+      { itemId: 2, total: 3, done: 1 },
+      { itemId: 5, total: 4, done: 4 },
+      { itemId: 6, total: 5, done: 0 },
+      { itemId: 99, total: 1, done: 0 }
+    ]
+    expect(Object.fromEntries(openTaskCounts(items, progress))).toEqual({ 1: 7, 2: 2, 3: 5, 6: 5 })
   })
 
   it('drops before and after an item in the folder of that item', () => {
@@ -218,5 +261,33 @@ describe('updateMessage', () => {
     expect(updateMessage({ kind: 'ready', version: '1.0.1' }, true)).toBe('Version 1.0.1 is ready. It installs when Slateforge closes.')
     expect(updateMessage({ kind: 'ready', version: '1.0.1' }, false)).toBe('Version 1.0.1 is ready. Choose Restart now to install it.')
     expect(updateMessage({ kind: 'error', message: 'Could not check for updates.' }, true)).toBe('Could not check for updates.')
+  })
+})
+
+describe('textOfHtml', () => {
+  // How it was written before, in one expression each. Right, but very slow for some texts.
+  const simple = (html: string): string =>
+    html
+      .replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' })[name] as string)
+      .replace(/\s+/g, ' ')
+      .trim()
+  const parts = ['<', '>', 'a', '<b', '</p>', '<style>', '</style>', '<script x>', '</script>', '<STYLE>', '</Style>', '<styled>', ' ', '\n', '<>', '1 < 2', '&lt;', '&amp;lt;', 'ü']
+
+  it('gives the same as the simple expressions', () => {
+    let state = 11
+    const random = (below: number): number => (state = (state * 48271) % 2147483647) % below
+    for (let i = 0; i < 20000; i += 1) {
+      const html = Array.from({ length: 1 + random(14) }, () => parts[random(parts.length)]).join('')
+      expect(textOfHtml(html)).toBe(simple(html))
+    }
+  })
+
+  it('stays fast for long texts with signs that look like tags', () => {
+    const start = performance.now()
+    expect(textOfHtml('1 < 2 '.repeat(100_000))).toHaveLength(599_999)
+    textOfHtml('<style>a{}'.repeat(100_000))
+    expect(performance.now() - start).toBeLessThan(3000)
   })
 })

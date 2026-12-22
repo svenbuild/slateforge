@@ -1,9 +1,10 @@
 import { FolderOpen, RotateCw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FileInfo } from '../../shared/types'
 import { api, getViewBase } from './api'
-import { TextEditor, type EditorSource } from './NoteView'
+import type { EditorSource } from './TextEditor'
 import { ViewHeader, cleanMessage, type ViewProps } from './ui'
+import { useTextEditor } from './useTextEditor'
 
 // How often an open file is checked for changes made by other programs.
 const WATCH_MS = 1500
@@ -12,8 +13,7 @@ const WATCH_MS = 1500
 const fileSource = (itemId: number): EditorSource => ({
   load: () => api.readFileText(itemId),
   parse: (text) => text,
-  save: (editor, blocking, previous) => {
-    const markdown = editor.getMarkdown()
+  save: (editor, blocking, previous, markdown = editor.getMarkdown()) => {
     if (!blocking) return { stored: markdown, done: api.writeFileText(itemId, markdown, previous) }
     api.writeFileTextSync(itemId, markdown, previous)
     return { stored: markdown, done: null }
@@ -77,6 +77,8 @@ export function FileView({ item, version, onUpdateItem }: ViewProps) {
     }
   }, [item.id])
 
+  const TextEditor = useTextEditor()
+  const source = useMemo(() => fileSource(item.id), [item.id])
   const address = info && `${base}file/${item.id}/${encodeURIComponent(info.name)}?reload=${reloads}`
   const framed = info?.exists && (info.kind === 'html' || info.kind === 'pdf')
 
@@ -105,8 +107,8 @@ export function FileView({ item, version, onUpdateItem }: ViewProps) {
       {info?.exists && info.kind === 'other' && (
         <p className="empty-text page-empty">This kind of file cannot be shown here. Use "Open with Windows".</p>
       )}
-      {info?.exists && info.kind === 'markdown' && text !== null && (
-        <TextEditor source={fileSource(item.id)} stored={text} version={version + fileVersion} readOnly={!info.writable} protect layoutKey={`table-columns-${item.id}`} />
+      {info?.exists && info.kind === 'markdown' && text !== null && TextEditor && (
+        <TextEditor source={source} stored={text} version={version + fileVersion} readOnly={!info.writable} protect layoutKey={`table-columns-${item.id}`} />
       )}
       {/* An HTML file may run its scripts, but in a frame of its own that cannot reach the app. */}
       {info?.exists && info.kind === 'html' && address && (

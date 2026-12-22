@@ -1,11 +1,8 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
   closestCenter,
   pointerWithin,
-  useSensor,
-  useSensors,
   type CollisionDetection,
   type DragEndEvent,
   type DragOverEvent,
@@ -14,12 +11,12 @@ import {
 import { SortableContext, horizontalListSortingStrategy, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Plus, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { moveId, placeRow } from '../../shared/logic'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { keepTypedTitle, moveId, placeRow, reuseRows, todayIso } from '../../shared/logic'
 import type { Column, Task } from '../../shared/types'
 import { api } from './api'
 import { TaskPanel } from './TaskPanel'
-import { Checkbox, InlineEdit, TaskMeta, ViewHeader, useScrollToSelected, useTaskActions, type ViewProps } from './ui'
+import { Checkbox, InlineEdit, TaskMeta, ViewHeader, useDragSensors, useRowLimit, useSameIds, useScrollToSelected, useTaskActions, type ViewProps } from './ui'
 
 // Drag ids are strings so columns and tasks cannot be mixed up.
 const columnDragId = (id: number): string => `column-${id}`
@@ -42,19 +39,35 @@ const collisionDetection: CollisionDetection = (args) => {
   return cards.length > 0 ? closestCenter({ ...args, droppableContainers: cards }) : [hit]
 }
 
-function CardContent({ task, onToggle }: { task: Task; onToggle: (done: boolean) => void }) {
+interface CardActions {
+  onOpen: (id: number) => void
+  onToggle: (id: number, done: boolean) => void
+}
+
+// The actions come in a ref, which stays the same while the functions in it
+// are always the newest. So a card is only drawn again when its task changed.
+interface CardProps {
+  task: Task
+  today: string
+  actions: RefObject<CardActions>
+}
+
+// For the card under the mouse while dragging, which cannot be used.
+const NO_ACTIONS: RefObject<CardActions> = { current: { onOpen: () => {}, onToggle: () => {} } }
+
+const CardContent = memo(function CardContent({ task, today, actions }: CardProps) {
   return (
     <>
-      <Checkbox checked={task.done} onChange={onToggle} label={`Done: ${task.title}`} />
+      <Checkbox checked={task.done} onChange={(done) => actions.current.onToggle(task.id, done)} label={`Done: ${task.title}`} />
       <div className="card-text">
         <span className="task-title">{task.title}</span>
-        <TaskMeta task={task} />
+        <TaskMeta task={task} today={today} />
       </div>
     </>
   )
-}
+})
 
-function TaskCard(props: { task: Task; selected: boolean; onOpen: () => void; onToggle: (done: boolean) => void }) {
+const TaskCard = memo(function TaskCard(props: CardProps & { selected: boolean }) {
   const { task } = props
   const sortable = useSortable({ id: taskDragId(task.id), data: { columnId: task.columnId } })
   const style = { transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition }
@@ -63,22 +76,22 @@ function TaskCard(props: { task: Task; selected: boolean; onOpen: () => void; on
       ref={sortable.setNodeRef}
       style={style}
       className={`card ${props.selected ? 'selected' : ''} ${task.done ? 'done' : ''} ${sortable.isDragging ? 'dragging' : ''}`}
-      onClick={props.onOpen}
+      onClick={() => props.actions.current.onOpen(task.id)}
       {...sortable.attributes}
       {...sortable.listeners}
     >
-      <CardContent task={task} onToggle={props.onToggle} />
+      <CardContent task={task} today={props.today} actions={props.actions} />
     </div>
   )
-}
+})
 
 function BoardColumn(props: {
   column: Column
   tasks: Task[]
   startEditing: boolean
   selectedId: number | null
-  onOpenTask: (id: number) => void
-  onToggleTask: (id: number, done: boolean) => void
+  today: string
+  cardActions: RefObject<CardActions>
   onAddTask: (title: string) => void
   onRename: (title: string) => void
   onDelete: () => void
@@ -87,6 +100,10 @@ function BoardColumn(props: {
   const [editing, setEditing] = useState(props.startEditing)
   const [adding, setAdding] = useState(false)
   const [newTitle, setNewTitle] = useState('')
+  const selectedPlace = tasks.findIndex((task) => task.id === props.selectedId) + 1
+  const limit = useRowLimit(tasks.length, undefined, selectedPlace)
+  const taskIds = useSameIds(tasks)
+  const dragIds = useMemo(() => taskIds.map(taskDragId), [taskIds])
   const sortable = useSortable({ id: columnDragId(column.id) })
   const style = { transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition }
 
@@ -109,14 +126,14 @@ function BoardColumn(props: {
       </header>
 
       <div className="column-cards">
-        <SortableContext items={tasks.map((task) => taskDragId(task.id))} strategy={verticalListSortingStrategy}>
-          {tasks.map((task) => (
+        <SortableContext items={dragIds} strategy={verticalListSortingStrategy}>
+          {tasks.slice(0, limit).map((task) => (
             <TaskCard
               key={task.id}
               task={task}
               selected={task.id === props.selectedId}
-              onOpen={() => props.onOpenTask(task.id)}
-              onToggle={(done) => props.onToggleTask(task.id, done)}
+              today={props.today}
+              actions={props.cardActions}
             />
           ))}
         </SortableContext>
@@ -153,15 +170,21 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
   const [columns, setColumns] = useState<Column[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
+  // The open task for a load that is still on its way.
+  const openId = useRef(selectedId)
+  openId.current = selectedId
   const [dragId, setDragId] = useState<string | null>(null)
   const [newColumnId, setNewColumnId] = useState<number | null>(null)
-  const { update, remove } = useTaskActions(setTasks, onDeleted, onTasksChanged)
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const { update, remove, edits } = useTaskActions(setTasks, onDeleted, onTasksChanged)
+  const sensors = useDragSensors()
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (): Promise<void> => {
+    const before = edits.current
     const data = await api.getBoard(item.id)
-    setColumns(data.columns)
-    setTasks(data.tasks)
+    // A letter typed in the meantime is missing in the answer.
+    if (edits.current !== before) return reload()
+    setColumns((current) => reuseRows(current, data.columns))
+    setTasks((current) => reuseRows(current, keepTypedTitle(current, data.tasks, openId.current)))
   }, [item.id])
 
   useEffect(() => {
@@ -177,6 +200,12 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
   const selected = tasks.find((task) => task.id === selectedId && columns.some((column) => column.id === task.columnId))
   const dragTask = dragId !== null && !isColumn(dragId) ? tasks.find((task) => task.id === idOf(dragId)) : undefined
   const dragColumn = dragId !== null && isColumn(dragId) ? columns.find((column) => column.id === idOf(dragId)) : undefined
+
+  const today = todayIso()
+  const cardActions = useRef<CardActions>(null!)
+  cardActions.current = { onOpen: setSelectedId, onToggle: (id, done) => update(id, { done }) }
+  const columnIds = useSameIds(columns)
+  const columnDragIds = useMemo(() => columnIds.map(columnDragId), [columnIds])
 
   const onDragStart = ({ active }: DragStartEvent): void => setDragId(String(active.id))
 
@@ -205,6 +234,7 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
       const ids = columns.map((column) => column.id)
       const order = moveId(ids, idOf(active.id), ids.indexOf(idOf(over.id)))
       setColumns(order.map((id) => columns.find((column) => column.id === id) as Column))
+      edits.current += 1
       api.setColumnOrder(item.id, order)
       return
     }
@@ -220,6 +250,7 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
     }
     // The column of the task may have changed while dragging, so always save.
     const order = next.filter((entry) => entry.columnId === task.columnId).map((entry) => entry.id)
+    edits.current += 1
     api.setTaskOrder(item.id, task.columnId, order)
   }
 
@@ -265,7 +296,7 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
             onDragEnd={onDragEnd}
             onDragCancel={onDragCancel}
           >
-            <SortableContext items={columns.map((column) => columnDragId(column.id))} strategy={horizontalListSortingStrategy}>
+            <SortableContext items={columnDragIds} strategy={horizontalListSortingStrategy}>
               {columns.map((column) => (
                 <BoardColumn
                   key={column.id}
@@ -273,8 +304,8 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
                   tasks={tasksOf(column.id)}
                   startEditing={column.id === newColumnId}
                   selectedId={selectedId}
-                  onOpenTask={setSelectedId}
-                  onToggleTask={(id, done) => update(id, { done })}
+                  today={today}
+                  cardActions={cardActions}
                   onAddTask={(title) => addTask(column.id, title)}
                   onRename={(title) => renameColumn(column.id, title)}
                   onDelete={() => deleteColumn(column)}
@@ -284,7 +315,7 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
             <DragOverlay>
               {dragTask && (
                 <div className="card overlay">
-                  <CardContent task={dragTask} onToggle={() => {}} />
+                  <CardContent task={dragTask} today={today} actions={NO_ACTIONS} />
                 </div>
               )}
               {dragColumn && (
@@ -296,7 +327,7 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
                   <div className="column-cards">
                     {tasksOf(dragColumn.id).map((task) => (
                       <div key={task.id} className={`card ${task.done ? 'done' : ''}`}>
-                        <CardContent task={task} onToggle={() => {}} />
+                        <CardContent task={task} today={today} actions={NO_ACTIONS} />
                       </div>
                     ))}
                   </div>

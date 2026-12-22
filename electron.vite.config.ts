@@ -21,6 +21,7 @@ export default defineConfig({
   },
   preload: {},
   renderer: {
+    build: { minify: true },
     plugins: [react(), relaxCspInDev]
   }
 })

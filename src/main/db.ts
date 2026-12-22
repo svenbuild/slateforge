@@ -1,6 +1,6 @@
 import { resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
-import { makeSnippet } from '../shared/logic'
+import { DatabaseSync, type StatementSync } from 'node:sqlite'
+import { textOfHtml } from '../shared/logic'
 import {
   ITEM_TYPES,
   PRIORITIES,
@@ -11,12 +11,12 @@ import {
   type Column,
   type Item,
   type ItemType,
-  type SearchResult,
   type Task,
   type Theme,
   type TrashEntry,
   type TrashKind
 } from '../shared/types'
+import { createSearch } from './search'
 
 // The part of the API that only needs the database.
 export type Store = Omit<
@@ -39,8 +39,6 @@ type Row = Record<string, unknown>
 const MAX_TITLE = 500
 const MAX_TEXT = 100_000
 const MAX_NOTE = 20_000_000
-// Per kind of result (entries and tasks), so one kind cannot crowd out the other.
-const SEARCH_LIMIT = 25
 
 export const MIGRATIONS = [
   `
@@ -179,15 +177,22 @@ export const MIGRATIONS = [
 ]
 
 // A task counts as active when the task, its entry and its column are not in the trash.
+const ACTIVE_IN_ENTRY = 't.deleted_at IS NULL AND (t.column_id IS NULL OR c.deleted_at IS NULL)'
 const ACTIVE_TASKS = `
   FROM tasks t
   JOIN live_items i ON i.id = t.item_id
   LEFT JOIN columns c ON c.id = t.column_id
-  WHERE t.deleted_at IS NULL
-    AND (t.column_id IS NULL OR c.deleted_at IS NULL)`
+  WHERE ${ACTIVE_IN_ENTRY}`
 
-// The few HTML codes that matter for the search text of a page.
-const HTML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", nbsp: ' ' }
+// Commands that write, but change no entry, column or task that the search lists.
+const KEEPS_LISTS = new Set<keyof Store>([
+  'saveNote',
+  'savePage',
+  'setNoteMarkdown',
+  'setLastItem',
+  'setTheme',
+  'setInstallUpdatesAutomatically'
+])
 
 const TABLES: Record<TrashKind, string> = { item: 'items', column: 'columns', task: 'tasks' }
 
@@ -197,10 +202,6 @@ export function openDatabase(file: string): DatabaseSync {
   // The app and the command line tool may use the file at the same time, so
   // a write waits a moment when the other one is writing.
   db.exec('PRAGMA busy_timeout = 4000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = OFF;')
-  // SQLite only lowercases ASCII, so search uses the JavaScript version.
-  db.function('ulower', { deterministic: true }, (value) =>
-    typeof value === 'string' ? value.toLowerCase() : value
-  )
   migrate(db)
   db.exec('PRAGMA foreign_keys = ON;')
   return db
@@ -209,9 +210,11 @@ export function openDatabase(file: string): DatabaseSync {
 // Takes the write lock at the start. The app and the command line tool can
 // then wait for each other instead of failing in the middle of a change.
 // Inside a running transaction the work simply joins it.
-function transaction(db: DatabaseSync, work: () => void): void {
+// A command that only reads takes no lock (`begin`): it sees the data as it was
+// when it started and never waits for another program.
+function transaction(db: DatabaseSync, work: () => void, begin = 'BEGIN IMMEDIATE'): void {
   if (db.isTransaction) return work()
-  db.exec('BEGIN IMMEDIATE')
+  db.exec(begin)
   try {
     work()
     db.exec('COMMIT')
@@ -225,9 +228,11 @@ function transaction(db: DatabaseSync, work: () => void): void {
 // Runs the missing migrations one by one. The version is read inside the
 // transaction, so two programs that start together do not run one twice.
 function migrate(db: DatabaseSync): void {
-  for (let upToDate = false; !upToDate; ) {
+  const readVersion = (): number => Number((db.prepare('PRAGMA user_version').get() as Row).user_version)
+  // Usually nothing is to do. Then no other program has to wait for this one.
+  for (let upToDate = readVersion() === MIGRATIONS.length; !upToDate; ) {
     transaction(db, () => {
-      const version = Number((db.prepare('PRAGMA user_version').get() as Row).user_version)
+      const version = readVersion()
       if (version > MIGRATIONS.length) throw new Error('This database was created by a newer version of Slateforge.')
       if (version === MIGRATIONS.length) {
         upToDate = true
@@ -313,21 +318,52 @@ function toTask(row: Row): Task {
 
 export function createStore(db: DatabaseSync): Store {
   const now = (): string => new Date().toISOString()
+  // SQLite reads the text of a statement only once. There are only as many
+  // texts as there are statements in this file.
+  const statements = new Map<string, StatementSync>()
+  const prepare = (sql: string): StatementSync => {
+    let statement = statements.get(sql)
+    if (!statement) {
+      statement = db.prepare(sql)
+      statements.set(sql, statement)
+    }
+    return statement
+  }
   const all = (sql: string, ...params: (string | number | null)[]): Row[] =>
-    db.prepare(sql).all(...params) as Row[]
+    prepare(sql).all(...params) as Row[]
   const get = (sql: string, ...params: (string | number | null)[]): Row | undefined =>
-    db.prepare(sql).get(...params) as Row | undefined
+    prepare(sql).get(...params) as Row | undefined
   const run = (sql: string, ...params: (string | number | null)[]): number =>
-    Number(db.prepare(sql).run(...params).lastInsertRowid)
+    Number(prepare(sql).run(...params).lastInsertRowid)
+  // For texts that can be very long: a statement that is kept also keeps the
+  // last values it was given.
+  const runOnce = (sql: string, ...params: (string | number | null)[]): void => void db.prepare(sql).run(...params)
   const count = (sql: string, ...params: (string | number | null)[]): number =>
     Number(get(sql, ...params)?.n ?? 0)
+
+  const search = createSearch(prepare)
 
   function nextPosition(table: string, where: string, ...params: (string | number | null)[]): number {
     return count(`SELECT COALESCE(MAX(position), -1) + 1 AS n FROM ${table} WHERE ${where}`, ...params)
   }
 
+  // An entry counts as active when neither it nor a folder around it is in
+  // the trash. This only looks at the folders above, not at all entries.
+  function isActive(itemId: number): boolean {
+    const top = get(
+      `WITH RECURSIVE up(id, parent_id) AS (
+         SELECT id, parent_id FROM items WHERE id = ? AND deleted_at IS NULL
+         UNION
+         SELECT i.id, i.parent_id FROM items i JOIN up ON i.id = up.parent_id WHERE i.deleted_at IS NULL
+       )
+       SELECT id FROM up WHERE parent_id IS NULL`,
+      itemId
+    )
+    return top !== undefined
+  }
+
   function activeItem(itemId: number): Item {
-    const row = get('SELECT * FROM live_items WHERE id = ?', itemId)
+    const row = isActive(itemId) ? get('SELECT * FROM items WHERE id = ?', itemId) : undefined
     if (!row) throw new Error('Entry not found')
     return toItem(row)
   }
@@ -364,7 +400,12 @@ export function createStore(db: DatabaseSync): Store {
   }
 
   function listTasks(itemId: number): Task[] {
-    return all(`SELECT t.* ${ACTIVE_TASKS} AND t.item_id = ? ORDER BY t.position, t.id`, id(itemId)).map(toTask)
+    if (!isActive(id(itemId))) return []
+    return all(
+      `SELECT t.* FROM tasks t LEFT JOIN columns c ON c.id = t.column_id
+       WHERE t.item_id = ? AND ${ACTIVE_IN_ENTRY} ORDER BY t.position, t.id`,
+      itemId
+    ).map(toTask)
   }
 
   const store: Store = {
@@ -387,6 +428,8 @@ export function createStore(db: DatabaseSync): Store {
           now(),
           now()
         )
+        // A new entry can get the id of one that was deleted forever.
+        search.textChanged(itemId)
         if (type === 'note') run('INSERT INTO notes (item_id) VALUES (?)', itemId)
         if (type === 'page') run('INSERT INTO pages (item_id) VALUES (?)', itemId)
         if (type === 'file') run('INSERT INTO files (item_id) VALUES (?)', itemId)
@@ -423,12 +466,21 @@ export function createStore(db: DatabaseSync): Store {
         checkParent(parentId)
         // Trashed items stay where they are.
         ids.forEach(activeItem)
+        const inList = new Set(ids)
         // A folder must not end up inside itself.
         for (let up = parentId; up !== null; up = get('SELECT parent_id FROM items WHERE id = ?', up)?.parent_id as number | null) {
-          if (ids.includes(up)) throw new Error('A folder cannot be moved into itself')
+          if (inList.has(up)) throw new Error('A folder cannot be moved into itself')
         }
         ids.forEach((itemId, position) =>
-          run('UPDATE items SET position = ?, parent_id = ? WHERE id = ?', position, parentId, itemId)
+          // Only rows that really move are written.
+          run(
+            'UPDATE items SET position = ?, parent_id = ? WHERE id = ? AND (position <> ? OR parent_id IS NOT ?)',
+            position,
+            parentId,
+            itemId,
+            position,
+            parentId
+          )
         )
       })
     },
@@ -523,11 +575,14 @@ export function createStore(db: DatabaseSync): Store {
       transaction(db, () => {
         ids.forEach((taskId, position) =>
           run(
-            'UPDATE tasks SET position = ?, column_id = ? WHERE id = ? AND item_id = ?',
+            `UPDATE tasks SET position = ?, column_id = ?
+             WHERE id = ? AND item_id = ? AND (position <> ? OR column_id IS NOT ?)`,
             position,
             columnId,
             taskId,
-            itemId
+            itemId,
+            position,
+            columnId
           )
         )
       })
@@ -560,7 +615,8 @@ export function createStore(db: DatabaseSync): Store {
       text(contentJson, MAX_NOTE)
       text(contentText, MAX_NOTE)
       transaction(db, () => {
-        run('UPDATE notes SET content_json = ?, content_text = ? WHERE item_id = ?', contentJson, contentText, itemId)
+        search.textChanged(itemId)
+        runOnce('UPDATE notes SET content_json = ?, content_text = ? WHERE item_id = ?', contentJson, contentText, itemId)
         run('UPDATE items SET updated_at = ? WHERE id = ?', now(), itemId)
       })
     },
@@ -593,14 +649,10 @@ export function createStore(db: DatabaseSync): Store {
     savePage(itemId, html) {
       if (activeItem(id(itemId)).type !== 'page') throw new Error('Not a page')
       // The text without tags is what the search looks through.
-      const plain = text(html, MAX_NOTE)
-        .replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, ' ')
-        .replace(/<[^>]+>/g, ' ')
-        .replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name: string) => HTML_ENTITIES[name])
-        .replace(/\s+/g, ' ')
-        .trim()
+      const plain = textOfHtml(text(html, MAX_NOTE))
       transaction(db, () => {
-        run('UPDATE pages SET html = ?, content_text = ? WHERE item_id = ?', html, plain, itemId)
+        search.textChanged(itemId)
+        runOnce('UPDATE pages SET html = ?, content_text = ? WHERE item_id = ?', html, plain, itemId)
         run('UPDATE items SET updated_at = ? WHERE id = ?', now(), itemId)
       })
     },
@@ -629,59 +681,13 @@ export function createStore(db: DatabaseSync): Store {
 
     search(rawQuery) {
       const query = text(rawQuery, MAX_TITLE).trim()
-      if (query === '') return []
-      const needle = query.toLowerCase()
-      const results: SearchResult[] = []
-
-      const items = all(
-        `SELECT i.id, i.type, i.title, COALESCE(n.content_text, p.content_text, '') AS body
-         FROM live_items i LEFT JOIN notes n ON n.item_id = i.id LEFT JOIN pages p ON p.item_id = i.id
-         WHERE i.type <> 'folder'
-           AND (instr(ulower(i.title), ?) > 0 OR instr(ulower(COALESCE(n.content_text, p.content_text, '')), ?) > 0)
-         ORDER BY instr(ulower(i.title), ?) = 0, i.position, i.id
-         LIMIT ?`,
-        needle,
-        needle,
-        needle,
-        SEARCH_LIMIT
-      )
-      for (const row of items) {
-        const body = row.body as string
-        results.push({
-          kind: 'item',
-          itemId: row.id as number,
-          itemType: row.type as ItemType,
-          itemTitle: row.title as string,
-          taskId: null,
-          title: row.title as string,
-          snippet: body.toLowerCase().includes(needle) ? makeSnippet(body, query) : null
-        })
+      // The search window starts with an empty text. That is the moment to start
+      // reading, so the first letter does not have to wait for everything.
+      if (query === '') {
+        search.prepare()
+        return []
       }
-
-      const tasks = all(
-        `SELECT t.id, t.title, t.description, i.id AS item_id, i.type, i.title AS item_title
-         ${ACTIVE_TASKS}
-           AND (instr(ulower(t.title), ?) > 0 OR instr(ulower(t.description), ?) > 0)
-         ORDER BY instr(ulower(t.title), ?) = 0, t.updated_at DESC
-         LIMIT ?`,
-        needle,
-        needle,
-        needle,
-        SEARCH_LIMIT
-      )
-      for (const row of tasks) {
-        const description = row.description as string
-        results.push({
-          kind: 'task',
-          itemId: row.item_id as number,
-          itemType: row.type as ItemType,
-          itemTitle: row.item_title as string,
-          taskId: row.id as number,
-          title: row.title as string,
-          snippet: description.toLowerCase().includes(needle) ? makeSnippet(description, query) : null
-        })
-      }
-      return results
+      return search.find(query)
     },
 
     // The trash only shows things whose parents still exist. Things below a
@@ -736,7 +742,7 @@ export function createStore(db: DatabaseSync): Store {
       const values = new Map(all('SELECT key, value FROM settings').map((row) => [row.key, row.value]))
       const theme = THEMES.includes(values.get('theme') as Theme) ? (values.get('theme') as Theme) : 'system'
       const lastId = Number(values.get('lastItemId'))
-      const lastItem = get("SELECT id FROM live_items WHERE id = ? AND type <> 'folder'", lastId || 0)
+      const lastItem = isActive(lastId || 0) && get("SELECT id FROM items WHERE id = ? AND type <> 'folder'", lastId)
       return {
         theme,
         lastItemId: lastItem ? lastId : null,
@@ -759,15 +765,16 @@ export function createStore(db: DatabaseSync): Store {
     },
 
     getStats() {
-      const byType = (type: ItemType): number =>
-        count('SELECT COUNT(*) AS n FROM live_items WHERE type = ?', type)
+      const byType = new Map(all('SELECT type, COUNT(*) AS n FROM live_items GROUP BY type').map((row) => [row.type, Number(row.n)]))
+      const tasks = store.listProgress()
+      const total = tasks.reduce((sum, entry) => sum + entry.total, 0)
       return {
-        boards: byType('board'),
-        lists: byType('list'),
-        notes: byType('note'),
-        pages: byType('page'),
-        tasks: count(`SELECT COUNT(*) AS n ${ACTIVE_TASKS}`),
-        openTasks: count(`SELECT COUNT(*) AS n ${ACTIVE_TASKS} AND t.done = 0`)
+        boards: byType.get('board') ?? 0,
+        lists: byType.get('list') ?? 0,
+        notes: byType.get('note') ?? 0,
+        pages: byType.get('page') ?? 0,
+        tasks: total,
+        openTasks: total - tasks.reduce((sum, entry) => sum + entry.done, 0)
       }
     }
   }
@@ -776,11 +783,14 @@ export function createStore(db: DatabaseSync): Store {
   // the same data, also while another program writes to the file.
   for (const name of Object.keys(store) as (keyof Store)[]) {
     const command = store[name] as (...args: unknown[]) => unknown
+    const reads = /^(list|get|search)/.test(name)
     ;(store as Record<string, unknown>)[name] = (...args: unknown[]): unknown => {
       let result: unknown
-      transaction(db, () => {
+      const work = (): void => {
         result = command(...args)
-      })
+      }
+      if (!reads && !KEEPS_LISTS.has(name)) search.listsChanged()
+      transaction(db, work, reads ? 'BEGIN' : 'BEGIN IMMEDIATE')
       return result
     }
   }

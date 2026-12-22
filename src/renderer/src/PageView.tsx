@@ -1,5 +1,6 @@
 import { Code, Eye } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { api, getViewBase } from './api'
 import { ViewHeader, type ViewProps } from './ui'
 
@@ -14,40 +15,79 @@ export function PageView({ item, version, onUpdateItem }: ViewProps) {
   const [revision, setRevision] = useState(0)
   const shown = useRef<string | null>(null)
 
-  // Loads the page, and again when another program changed the data. Not
-  // while the user edits the HTML, so typing is never replaced.
+  // Counts what the user typed, and tells whether the last of it was not saved.
+  const edits = useRef(0)
+  const unsaved = useRef(false)
+  // Counts up when saving works again, so the view loads what it left out.
+  const [recovered, setRecovered] = useState(0)
+  const field = useRef<HTMLTextAreaElement>(null)
+
+  // Loads the page, and again when another program changed the data. Also while
+  // the user edits the HTML: otherwise the next letter would write the old text
+  // over the new page. What was typed in the meantime is never replaced.
   useEffect(() => {
-    if (editing) return
     let stale = false
-    Promise.all([api.getPage(item.id), getViewBase()]).then(([loaded, viewBase]) => {
-      if (stale) return
-      setHtml(loaded)
+    const load = async (): Promise<void> => {
+      if (unsaved.current) return
+      const before = edits.current
+      const [loaded, viewBase] = await Promise.all([api.getPage(item.id), getViewBase()])
+      if (stale || unsaved.current) return
+      if (edits.current !== before) return load()
+      const typing = field.current
+      if (typing && typing.value !== loaded) {
+        // A new text moves the cursor to the end. It goes back to its place.
+        const { selectionStart, selectionEnd, scrollTop } = typing
+        flushSync(() => setHtml(loaded))
+        typing.setSelectionRange(selectionStart, selectionEnd)
+        typing.scrollTop = scrollTop
+      } else setHtml(loaded)
       setBase(viewBase)
       if (loaded !== shown.current) {
         shown.current = loaded
         setRevision((current) => current + 1)
       }
-    })
+    }
+    load()
     return () => {
       stale = true
     }
-  }, [item.id, version, editing])
+  }, [item.id, version, editing, recovered])
 
   const change = (value: string): void => {
     setHtml(value)
-    api.savePage(item.id, value)
+    edits.current += 1
+    const edit = edits.current
+    api.savePage(item.id, value).then(
+      () => {
+        if (edit !== edits.current || !unsaved.current) return
+        unsaved.current = false
+        setRecovered((current) => current + 1)
+      },
+      (error: unknown) => {
+        unsaved.current = true
+        throw error
+      }
+    )
+  }
+
+  // A text that could not be saved gets another try. Until it is saved, the
+  // view does not load, so it would hide changes of other programs.
+  const switchEditing = (): void => {
+    if (unsaved.current && html !== null) change(html)
+    setEditing(!editing)
   }
 
   return (
     <div className="view">
       <ViewHeader item={item} onUpdateItem={onUpdateItem}>
-        <button type="button" className="ghost-button" disabled={html === null} onClick={() => setEditing(!editing)}>
+        <button type="button" className="ghost-button" disabled={html === null} onClick={switchEditing}>
           {editing ? <Eye size={15} /> : <Code size={15} />}
           {editing ? 'Show page' : 'Edit HTML'}
         </button>
       </ViewHeader>
       {html !== null && editing && (
         <textarea
+          ref={field}
           className="page-source"
           value={html}
           spellCheck={false}
