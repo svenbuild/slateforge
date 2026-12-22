@@ -14,20 +14,28 @@ export function PageView({ item, version, onUpdateItem }: ViewProps) {
   const [revision, setRevision] = useState(0)
   const shown = useRef<string | null>(null)
 
-  // Loads the page, and again when another program changed the data. Not
-  // while the user edits the HTML, so typing is never replaced.
+  // Counts what the user typed, and tells whether the last of it was not saved.
+  const edits = useRef(0)
+  const unsaved = useRef(false)
+
+  // Loads the page, and again when another program changed the data. Also while
+  // the user edits the HTML: otherwise the next letter would write the old text
+  // over the new page. What was typed in the meantime is never replaced.
   useEffect(() => {
-    if (editing) return
     let stale = false
-    Promise.all([api.getPage(item.id), getViewBase()]).then(([loaded, viewBase]) => {
-      if (stale) return
+    const load = async (): Promise<void> => {
+      const before = edits.current
+      const [loaded, viewBase] = await Promise.all([api.getPage(item.id), getViewBase()])
+      if (stale || unsaved.current) return
+      if (edits.current !== before) return load()
       setHtml(loaded)
       setBase(viewBase)
       if (loaded !== shown.current) {
         shown.current = loaded
         setRevision((current) => current + 1)
       }
-    })
+    }
+    load()
     return () => {
       stale = true
     }
@@ -35,7 +43,17 @@ export function PageView({ item, version, onUpdateItem }: ViewProps) {
 
   const change = (value: string): void => {
     setHtml(value)
-    api.savePage(item.id, value)
+    edits.current += 1
+    const edit = edits.current
+    api.savePage(item.id, value).then(
+      () => {
+        if (edit === edits.current) unsaved.current = false
+      },
+      (error: unknown) => {
+        unsaved.current = true
+        throw error
+      }
+    )
   }
 
   return (
