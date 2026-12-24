@@ -1,5 +1,5 @@
-import { TaskItem, TaskList } from '@tiptap/extension-list'
-import { TableKit } from '@tiptap/extension-table'
+import { TaskItem } from '@tiptap/extension-list'
+import { TableCell, TableHeader, TableRow } from '@tiptap/extension-table'
 import { Placeholder } from '@tiptap/extensions'
 import { Markdown } from '@tiptap/markdown'
 import { TableMap } from '@tiptap/pm/tables'
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { Marked, type marked } from 'marked'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { QuickTable, QuickTaskList } from './markdownBlocks'
 import { PlainLink } from './plainLink'
 
 const SAVE_DELAY_MS = 400
@@ -302,10 +303,13 @@ export const TextEditor = memo(function TextEditor(props: {
     extensions: [
       StarterKit.configure({ link: false }),
       PlainLink.configure({ openOnClick: false }),
-      TaskList,
+      QuickTaskList,
       TaskItem.configure({ nested: true }),
       // Columns can be made wider or narrower by dragging their edge.
-      TableKit.configure({ table: { resizable: true, cellMinWidth: 60, handleWidth: 8 } }),
+      QuickTable.configure({ resizable: true, cellMinWidth: 60, handleWidth: 8 }),
+      TableCell,
+      TableHeader,
+      TableRow,
       Placeholder.configure({ placeholder: 'Write something… Try "# " for a heading, "- " for a list or "[ ] " for a checklist.' }),
       Markdown.configure({ marked: reader })
     ],
