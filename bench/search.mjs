@@ -2,7 +2,7 @@
 // text), then type a word letter by letter. The search has nothing in memory at
 // the start of a run, because every run makes a new store. The database and the
 // files are warm on both sides. "review" is found in so many entries that the
-// new search can stop early. "zebra" is nowhere, so it has to read every text.
+// search can stop early. "zebra" is nowhere, so it has to read every text.
 // "Blocked" is the longest time the app's main process could do nothing else.
 import { join } from 'node:path'
 import { setFlagsFromString } from 'node:v8'

@@ -85,11 +85,11 @@ export async function fileInfo(path: string): Promise<FileInfo> {
   }
 }
 
-// Only UTF-8 is understood: anything else would come out with broken letters
-// and must never be written back like that.
 function checkSize(size: number): void {
   if (size > MAX_TEXT_BYTES) throw new Error('The file is too large to show here.')
 }
+// Only UTF-8 is understood: anything else would come out with broken letters
+// and must never be written back like that.
 function decodeText(data: Buffer): string {
   try {
     // The mark at the start is kept in the text, so it can be written back.

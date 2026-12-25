@@ -238,7 +238,7 @@ export const TextEditor = memo(function TextEditor(props: {
   const [initial] = useState(() => source.parse(props.stored))
   // What the note or file holds, as far as this editor knows.
   const stored = useRef(props.stored)
-  // True while the editor has changes that are not in the database yet.
+  // True while the editor has changes that are not saved yet.
   const dirty = useRef(false)
   const timer = useRef<number | undefined>(undefined)
   const editorRef = useRef<Editor | null>(null)

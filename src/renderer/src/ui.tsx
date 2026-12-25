@@ -12,7 +12,7 @@ export interface Deleted {
   title: string
 }
 
-// Props shared by the board, list and note views.
+// Props shared by the views of an entry.
 export interface ViewProps {
   item: Item
   // Changes when data was restored from the trash or changed by another

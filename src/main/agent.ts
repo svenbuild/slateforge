@@ -19,7 +19,7 @@ Arguments
                                   (also for text that looks like a number or like key=value)
                                   Text with & | < > ^ or % must go through @path: the .cmd
                                   wrapper hands arguments to cmd.exe, which acts on these signs.
-Output is JSON. An entry is a board, list, note or page. Ids come from "tree".
+Output is JSON. An entry is a board, list, note, page or linked file. Ids come from "tree".
 
 Look around
   tree                                       all folders and entries with their ids

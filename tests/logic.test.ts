@@ -265,7 +265,7 @@ describe('updateMessage', () => {
 })
 
 describe('textOfHtml', () => {
-  // How it was written before, in one expression each. Right, but very slow for some texts.
+  // The simple form, in one expression each. Right, but very slow for some texts.
   const simple = (html: string): string =>
     html
       .replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, ' ')
