@@ -338,13 +338,11 @@ export function createStore(db: DatabaseSync): Store {
   // For texts that can be very long: a statement that is kept also keeps the
   // last values it was given.
   const runOnce = (sql: string, ...params: (string | number | null)[]): void => void db.prepare(sql).run(...params)
-  const count = (sql: string, ...params: (string | number | null)[]): number =>
-    Number(get(sql, ...params)?.n ?? 0)
 
   const search = createSearch(prepare)
 
   function nextPosition(table: string, where: string, ...params: (string | number | null)[]): number {
-    return count(`SELECT COALESCE(MAX(position), -1) + 1 AS n FROM ${table} WHERE ${where}`, ...params)
+    return Number(get(`SELECT COALESCE(MAX(position), -1) + 1 AS n FROM ${table} WHERE ${where}`, ...params)!.n)
   }
 
   // An entry counts as active when neither it nor a folder around it is in
@@ -417,28 +415,25 @@ export function createStore(db: DatabaseSync): Store {
       oneOf(type, ITEM_TYPES)
       checkParent(idOrNull(parentId))
       const name = title(rawTitle)
-      let itemId = 0
-      transaction(db, () => {
-        itemId = run(
-          'INSERT INTO items (parent_id, type, title, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-          parentId,
-          type,
-          name,
-          nextPosition('items', 'parent_id IS ?', parentId),
-          now(),
-          now()
+      const itemId = run(
+        'INSERT INTO items (parent_id, type, title, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        parentId,
+        type,
+        name,
+        nextPosition('items', 'parent_id IS ?', parentId),
+        now(),
+        now()
+      )
+      // A new entry can get the id of one that was deleted forever.
+      search.textChanged(itemId)
+      if (type === 'note') run('INSERT INTO notes (item_id) VALUES (?)', itemId)
+      if (type === 'page') run('INSERT INTO pages (item_id) VALUES (?)', itemId)
+      if (type === 'file') run('INSERT INTO files (item_id) VALUES (?)', itemId)
+      if (type === 'board') {
+        ;['To do', 'In progress', 'Done'].forEach((columnTitle, position) =>
+          run('INSERT INTO columns (board_id, title, position) VALUES (?, ?, ?)', itemId, columnTitle, position)
         )
-        // A new entry can get the id of one that was deleted forever.
-        search.textChanged(itemId)
-        if (type === 'note') run('INSERT INTO notes (item_id) VALUES (?)', itemId)
-        if (type === 'page') run('INSERT INTO pages (item_id) VALUES (?)', itemId)
-        if (type === 'file') run('INSERT INTO files (item_id) VALUES (?)', itemId)
-        if (type === 'board') {
-          ;['To do', 'In progress', 'Done'].forEach((columnTitle, position) =>
-            run('INSERT INTO columns (board_id, title, position) VALUES (?, ?, ?)', itemId, columnTitle, position)
-          )
-        }
-      })
+      }
       return activeItem(itemId)
     },
 
@@ -462,43 +457,39 @@ export function createStore(db: DatabaseSync): Store {
       const ids = idList(orderedIds)
       // The checks run inside the transaction, so another program cannot
       // change the folders between the checks and the move.
-      transaction(db, () => {
-        checkParent(parentId)
-        // Trashed items stay where they are.
-        ids.forEach(activeItem)
-        const inList = new Set(ids)
-        // A folder must not end up inside itself.
-        for (let up = parentId; up !== null; up = get('SELECT parent_id FROM items WHERE id = ?', up)?.parent_id as number | null) {
-          if (inList.has(up)) throw new Error('A folder cannot be moved into itself')
-        }
-        ids.forEach((itemId, position) =>
-          // Only rows that really move are written.
-          run(
-            'UPDATE items SET position = ?, parent_id = ? WHERE id = ? AND (position <> ? OR parent_id IS NOT ?)',
-            position,
-            parentId,
-            itemId,
-            position,
-            parentId
-          )
+      checkParent(parentId)
+      // Trashed items stay where they are.
+      ids.forEach(activeItem)
+      const inList = new Set(ids)
+      // A folder must not end up inside itself.
+      for (let up = parentId; up !== null; up = get('SELECT parent_id FROM items WHERE id = ?', up)?.parent_id as number | null) {
+        if (inList.has(up)) throw new Error('A folder cannot be moved into itself')
+      }
+      ids.forEach((itemId, position) =>
+        // Only rows that really move are written.
+        run(
+          'UPDATE items SET position = ?, parent_id = ? WHERE id = ? AND (position <> ? OR parent_id IS NOT ?)',
+          position,
+          parentId,
+          itemId,
+          position,
+          parentId
         )
-      })
+      )
     },
 
     deleteItem(itemId, keepContent) {
       id(itemId)
-      transaction(db, () => {
-        // Read inside the transaction: another program may just have moved it.
-        const row = get('SELECT parent_id FROM items WHERE id = ? AND deleted_at IS NULL', itemId)
-        if (!row) return
-        const parentId = row.parent_id as number | null
-        if (keepContent === true) {
-          // The content goes to the end of the level above, in its old order.
-          const offset = nextPosition('items', 'parent_id IS ?', parentId)
-          run('UPDATE items SET parent_id = ?, position = position + ? WHERE parent_id = ?', parentId, offset, itemId)
-        }
-        run('UPDATE items SET deleted_at = ? WHERE id = ?', now(), itemId)
-      })
+      // Read inside the transaction: another program may just have moved it.
+      const row = get('SELECT parent_id FROM items WHERE id = ? AND deleted_at IS NULL', itemId)
+      if (!row) return
+      const parentId = row.parent_id as number | null
+      if (keepContent === true) {
+        // The content goes to the end of the level above, in its old order.
+        const offset = nextPosition('items', 'parent_id IS ?', parentId)
+        run('UPDATE items SET parent_id = ?, position = position + ? WHERE parent_id = ?', parentId, offset, itemId)
+      }
+      run('UPDATE items SET deleted_at = ? WHERE id = ?', now(), itemId)
     },
 
     getBoard(boardId) {
@@ -528,11 +519,9 @@ export function createStore(db: DatabaseSync): Store {
     setColumnOrder(boardId, orderedIds) {
       id(boardId)
       const ids = idList(orderedIds)
-      transaction(db, () => {
-        ids.forEach((columnId, position) =>
-          run('UPDATE columns SET position = ? WHERE id = ? AND board_id = ?', position, columnId, boardId)
-        )
-      })
+      ids.forEach((columnId, position) =>
+        run('UPDATE columns SET position = ? WHERE id = ? AND board_id = ?', position, columnId, boardId)
+      )
     },
 
     deleteColumn(columnId) {
@@ -572,20 +561,18 @@ export function createStore(db: DatabaseSync): Store {
     setTaskOrder(itemId, columnId, orderedIds) {
       checkContainer(id(itemId), idOrNull(columnId))
       const ids = idList(orderedIds)
-      transaction(db, () => {
-        ids.forEach((taskId, position) =>
-          run(
-            `UPDATE tasks SET position = ?, column_id = ?
-             WHERE id = ? AND item_id = ? AND (position <> ? OR column_id IS NOT ?)`,
-            position,
-            columnId,
-            taskId,
-            itemId,
-            position,
-            columnId
-          )
+      ids.forEach((taskId, position) =>
+        run(
+          `UPDATE tasks SET position = ?, column_id = ?
+           WHERE id = ? AND item_id = ? AND (position <> ? OR column_id IS NOT ?)`,
+          position,
+          columnId,
+          taskId,
+          itemId,
+          position,
+          columnId
         )
-      })
+      )
     },
 
     deleteTask(taskId) {
@@ -614,11 +601,9 @@ export function createStore(db: DatabaseSync): Store {
       id(itemId)
       text(contentJson, MAX_NOTE)
       text(contentText, MAX_NOTE)
-      transaction(db, () => {
-        search.textChanged(itemId)
-        runOnce('UPDATE notes SET content_json = ?, content_text = ? WHERE item_id = ?', contentJson, contentText, itemId)
-        run('UPDATE items SET updated_at = ? WHERE id = ?', now(), itemId)
-      })
+      search.textChanged(itemId)
+      runOnce('UPDATE notes SET content_json = ?, content_text = ? WHERE item_id = ?', contentJson, contentText, itemId)
+      run('UPDATE items SET updated_at = ? WHERE id = ?', now(), itemId)
     },
 
     getNoteText(itemId) {
@@ -650,11 +635,9 @@ export function createStore(db: DatabaseSync): Store {
       if (activeItem(id(itemId)).type !== 'page') throw new Error('Not a page')
       // The text without tags is what the search looks through.
       const plain = textOfHtml(text(html, MAX_NOTE))
-      transaction(db, () => {
-        search.textChanged(itemId)
-        runOnce('UPDATE pages SET html = ?, content_text = ? WHERE item_id = ?', html, plain, itemId)
-        run('UPDATE items SET updated_at = ? WHERE id = ?', now(), itemId)
-      })
+      search.textChanged(itemId)
+      runOnce('UPDATE pages SET html = ?, content_text = ? WHERE item_id = ?', html, plain, itemId)
+      run('UPDATE items SET updated_at = ? WHERE id = ?', now(), itemId)
     },
 
     createPage(rawTitle, parentId, html) {
@@ -733,9 +716,7 @@ export function createStore(db: DatabaseSync): Store {
     },
 
     emptyTrash() {
-      transaction(db, () => {
-        for (const table of Object.values(TABLES)) db.exec(`DELETE FROM ${table} WHERE deleted_at IS NOT NULL`)
-      })
+      for (const table of Object.values(TABLES)) db.exec(`DELETE FROM ${table} WHERE deleted_at IS NOT NULL`)
     },
 
     getSettings() {
