@@ -5,6 +5,8 @@
 // new search can stop early. "zebra" is nowhere, so it has to read every text.
 // "Blocked" is the longest time the app's main process could do nothing else.
 import { join } from 'node:path'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { fillDatabase } from './data.mjs'
 import { RUNS, addSample, loadModules, readArguments, report, tempFolder } from './lib.mjs'
 
@@ -47,6 +49,9 @@ async function watch(ms, work) {
 
 const samples = {}
 const memory = {}
+// Node only hands out its garbage collector when it is asked for it.
+setFlagsFromString('--expose-gc')
+const gc = runInNewContext('gc')
 const mb = () => {
   gc()
   return process.memoryUsage().heapUsed / 1e6
