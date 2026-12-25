@@ -51,22 +51,8 @@ interface BoardData {
   tasks: Task[]
 }
 
-export interface ItemPatch {
-  title?: string
-  icon?: string
-  color?: string
-  sortMode?: SortMode
-  collapsed?: boolean
-  pinned?: boolean
-}
-
-export interface TaskPatch {
-  title?: string
-  description?: string
-  priority?: Priority
-  dueDate?: string | null
-  done?: boolean
-}
+export type ItemPatch = Partial<Pick<Item, 'title' | 'icon' | 'color' | 'sortMode' | 'collapsed' | 'pinned'>>
+export type TaskPatch = Partial<Pick<Task, 'title' | 'description' | 'priority' | 'dueDate' | 'done'>>
 
 export interface TrashEntry {
   kind: TrashKind
