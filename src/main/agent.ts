@@ -6,7 +6,7 @@ import type { Store } from './db'
 // Turns command line words into a call of the store. This is the interface
 // for AI agents and scripts: every store method is a command.
 
-const HELP = `Slateforge command line: control the Slateforge app from scripts and AI agents.
+export const HELP = `Slateforge command line: control the Slateforge app from scripts and AI agents.
 The running app shows changes within about a second.
 
 Usage: slateforge <command> [arguments]
