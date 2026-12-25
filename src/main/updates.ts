@@ -39,7 +39,12 @@ export function createUpdates(
     let failure = 'Could not check for updates.'
     try {
       const result = await updater.checkForUpdates()
-      if (!result?.isUpdateAvailable) return setStatus({ kind: 'current' })
+      if (!result?.isUpdateAvailable) {
+        // The setup of the last update would otherwise stay on the disk as a
+        // second copy. The next small update only needs the other one.
+        if (result) await (await updater['getOrCreateDownloadHelper']()).clear()
+        return setStatus({ kind: 'current' })
+      }
       failure = 'Could not download the update.'
       setStatus({ kind: 'downloading' })
       // The updater only prepares installing on quit when this is on at the
