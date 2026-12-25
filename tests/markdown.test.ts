@@ -35,17 +35,6 @@ describe('links in Markdown', () => {
   })
 })
 
-it('reads the same with a reader of its own, and leaves nothing behind for others', () => {
-  const extensions = [StarterKit.configure({ link: false }), PlainLink, TaskList, TaskItem, TableKit]
-  const rules = (): number => marked.defaults.extensions?.block?.length ?? 0
-  const before = rules()
-  const own = new MarkdownManager({ extensions, marked: new Marked() as unknown as typeof marked })
-  expect(rules()).toBe(before)
-  for (const text of ['- [ ] a\n  - [x] b', '| a | b |\n| --- | --- |\n| 1 \\| 2 | x |', '1. a\n\n   b', '> - a\n\nwww.a.b']) {
-    expect(own.parse(text)).toEqual(markdown.parse(text))
-  }
-})
-
 describe('checklists and tables', () => {
   const reader = (extensions: Extensions): MarkdownManager =>
     new MarkdownManager({

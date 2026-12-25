@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it, type TestContext } from 'vitest'
+import { it, type TestContext } from 'vitest'
 import { createStore, openDatabase } from '../src/main/db'
 import { watchData } from '../src/main/watch'
 
@@ -19,7 +19,9 @@ function setUp({ onTestFinished }: TestContext) {
 const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 
 // Both tests mostly wait for the look once a second, so they wait together.
+// `expect` comes from the test itself, because the shared one does not know which test runs.
 it.concurrent('tells about changes of another program, but not about its own', async (context) => {
+  const { expect } = context
   const { file, app, tool, own } = setUp(context)
   let calls = 0
   context.onTestFinished(watchData(app, file, () => (calls += 1)))
@@ -33,6 +35,7 @@ it.concurrent('tells about changes of another program, but not about its own', a
 })
 
 it.concurrent('tries again when the call back failed', async (context) => {
+  const { expect } = context
   const { file, app, tool } = setUp(context)
   let calls = 0
   context.onTestFinished(
