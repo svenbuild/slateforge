@@ -5,9 +5,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { fillDatabase } from './data.mjs'
-import { loadModules, readArguments, tempFolder } from './lib.mjs'
+import { loadModules, readArguments, serveApp, tempFolder } from './lib.mjs'
 
-const { checkouts, size } = readArguments()
+const { checkouts, size } = readArguments('small')
 process.on('uncaughtException', (error) => {
   console.error(error.message)
   process.exit(1)
@@ -20,7 +20,7 @@ Date.prototype.toISOString = () => '2026-01-02T00:00:00.000Z'
 for (const [side, checkout] of Object.entries(checkouts)) {
   const modules = await loadModules(checkout)
   const db = modules.openDatabase(':memory:')
-  const ids = fillDatabase(db, size === 'large' ? 'small' : size)
+  const ids = fillDatabase(db, size)
   const store = modules.createStore(db)
   store.setLastItem(ids.smallList)
   // The file has the same name on both sides, only its folder differs.
@@ -28,22 +28,9 @@ for (const [side, checkout] of Object.entries(checkouts)) {
   const file = join(folder, side, 'Report file.md')
   writeFileSync(file, ids.markdown)
   store.updateItem(store.createFile(file, null).id, { pinned: true })
-  const files = {
+  const { server, change } = await serveApp(checkout, modules, store, {
     getDataPath: () => 'test.db',
-    getFileInfo: async (id) => ({ ...(await modules.fileInfo(store.getFilePath(id))), path: 'Report file.md', modified: 1 }),
-    readFileText: (id) => modules.readForEditor(store.getFilePath(id)),
-    writeFileText: (id, text, expected) => modules.writeText(store.getFilePath(id), text, expected)
-  }
-  let changes = 0
-  const server = await modules.startWebServer({
-    root: join(checkout, 'out/renderer'),
-    call: (method, args) => {
-      const result = (files[method] ?? store[method])(...args)
-      if (!/^(list|get|search|setLastItem)/.test(method)) changes += 1
-      return result
-    },
-    changes: () => changes,
-    view: async (path) => ({ status: 200, type: 'text/html; charset=utf-8', body: modules.pageDocument('', store.getPage(Number(path.split('/')[1]))), policy: modules.PAGE_POLICY })
+    getFileInfo: async (id) => ({ ...(await modules.fileInfo(store.getFilePath(id))), path: 'Report file.md', modified: 1 })
   })
   // High enough that nothing is dragged near an edge, where the list scrolls by
   // itself and the result depends on the moment.
@@ -53,7 +40,7 @@ for (const [side, checkout] of Object.entries(checkouts)) {
   page.setDefaultTimeout(5000)
   await page.goto(server.address(ids.smallList))
   await page.waitForSelector('.task-row')
-  sides.push({ side, page, db, file, ids, store, change: () => (changes += 1) })
+  sides.push({ side, page, db, file, ids, store, change })
 }
 
 const pinned = (page, title) => page.locator('.sidebar-row.pinned').filter({ has: page.getByText(title, { exact: true }) })

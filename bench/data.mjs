@@ -1,6 +1,8 @@
 // Fills a database with made-up entries for the benchmarks. The same seed
 // always gives the same data.
 
+import { todayIso } from '../src/shared/logic.ts'
+
 const SIZES = {
   // Only for quick checks.
   small: { folders: 14, boards: 8, lists: 12, notes: 30, pages: 20, tasks: 400, bigTasks: 260, trash: 40 },
@@ -84,11 +86,10 @@ function makeReport(random, sections) {
 
 const pageText = (html) => html.replace(/<style>.*?<\/style>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim()
 
-function dayFromToday(offset) {
+export function dayFromToday(offset) {
   const date = new Date()
   date.setDate(date.getDate() + offset)
-  const pad = (value) => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  return todayIso(date)
 }
 
 // Returns the ids of the entries that the benchmarks open.

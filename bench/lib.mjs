@@ -10,9 +10,9 @@ import { pathToFileURL } from 'node:url'
 
 export const RUNS = Number(process.env.RUNS ?? 12)
 
-export function readArguments() {
-  const [before, after, size = 'large'] = process.argv.slice(2)
-  if (!before || !after) throw new Error('Usage: node bench/<name>.mjs <folder before> <folder after> [medium|large|folded]')
+export function readArguments(usualSize = 'large') {
+  const [before, after, size = usualSize] = process.argv.slice(2)
+  if (!before || !after) throw new Error('Usage: node bench/<name>.mjs <folder before> <folder after> [small|medium|large|folded]')
   return { checkouts: { before: resolve(before), after: resolve(after) }, size }
 }
 
@@ -50,6 +50,30 @@ export async function loadModules(checkout) {
   }
 }
 
+// Serves the built app of a checkout like "Open in browser" does. `files` replaces
+// some of the calls for linked files. `change` tells the pages to load again.
+const READS = /^(list|get|search|read|pick|open|setLastItem|showDataFolder)/
+export async function serveApp(checkout, modules, store, files = {}) {
+  const calls = {
+    getFileInfo: (id) => modules.fileInfo(store.getFilePath(id)),
+    readFileText: (id) => modules.readForEditor(store.getFilePath(id)),
+    writeFileText: (id, text, expected) => modules.writeText(store.getFilePath(id), text, expected),
+    ...files
+  }
+  let changes = 0
+  const server = await modules.startWebServer({
+    root: join(checkout, 'out/renderer'),
+    call: (method, args) => {
+      const result = (calls[method] ?? store[method])(...args)
+      if (!READS.test(method)) changes += 1
+      return result
+    },
+    changes: () => changes,
+    view: async (path) => ({ status: 200, type: 'text/html; charset=utf-8', body: modules.pageDocument('', store.getPage(Number(path.split('/')[1]))), policy: modules.PAGE_POLICY })
+  })
+  return { server, change: () => (changes += 1) }
+}
+
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b)
   const middle = sorted.length >> 1
@@ -67,8 +91,9 @@ const MANY = 20
 const round = (value) => (value >= 100 ? Math.round(value) : Number(value.toPrecision(3)))
 
 // `samples` is { name: { before: [...], after: [...] } }. Prints a table and
-// saves all values when RESULT names a file.
-export function report(title, samples, unit = 'ms') {
+// saves all values when RESULT names a file. `part` tells the files of several
+// tables apart.
+export function report(title, samples, unit = 'ms', part = '') {
   const rows = Object.entries(samples).map(([name, { before, after }]) => {
     const slow = before.length < MANY ? 'slowest' : 'p95'
     return {
@@ -86,7 +111,7 @@ export function report(title, samples, unit = 'ms') {
   console.table(rows)
   if (process.env.RESULT) {
     mkdirSync(resolve(process.env.RESULT, '..'), { recursive: true })
-    writeFileSync(process.env.RESULT, JSON.stringify({ title, rows, samples }, null, 1))
+    writeFileSync(process.env.RESULT.replace('.json', `${part}.json`), JSON.stringify({ title, rows, samples }, null, 1))
   }
 }
 

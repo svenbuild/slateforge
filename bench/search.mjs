@@ -91,8 +91,6 @@ for (let run = 0; run < RUNS + 1; run += 1) {
     if (answers.before !== answers.after) console.log('DIFFERENT RESULT')
   }
 }
-const result = process.env.RESULT
 report(`Search window, nothing in memory, ${size} data`, samples)
-if (result) process.env.RESULT = result.replace('.json', '-memory.json')
-report(`Memory, ${size} data`, memory, 'MB')
+report(`Memory, ${size} data`, memory, 'MB', '-memory')
 for (const { db } of Object.values(sides)) db.close()

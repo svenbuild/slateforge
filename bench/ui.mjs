@@ -4,13 +4,12 @@
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
-import { fillDatabase } from './data.mjs'
-import { RUNS, addSample, loadModules, readArguments, report, tempFolder } from './lib.mjs'
+import { dayFromToday, fillDatabase } from './data.mjs'
+import { RUNS, addSample, loadModules, readArguments, report, serveApp, tempFolder } from './lib.mjs'
 
 const { checkouts, size } = readArguments()
 if (!process.env.CHROME) throw new Error('Set CHROME to the path of chrome-headless-shell.exe')
 const folder = tempFolder()
-const READS = /^(list|get|search|read|pick|open|setLastItem|showDataFolder)/
 
 async function startSide(side, checkout) {
   mkdirSync(join(folder, side), { recursive: true })
@@ -22,36 +21,19 @@ async function startSide(side, checkout) {
   const file = join(folder, side, 'Report file.md')
   writeFileSync(file, ids.markdown)
   store.updateItem(store.createFile(file, null).id, { title: 'Report file', pinned: true })
-  const files = {
-    getFileInfo: (id) => modules.fileInfo(store.getFilePath(id)),
-    readFileText: (id) => modules.readForEditor(store.getFilePath(id)),
-    writeFileText: (id, text, expected) => modules.writeText(store.getFilePath(id), text, expected)
-  }
-  let changes = 0
-  const server = await modules.startWebServer({
-    root: join(checkout, 'out/renderer'),
-    call: (method, args) => {
-      const result = (files[method] ?? store[method])(...args)
-      if (!READS.test(method)) changes += 1
-      return result
-    },
-    changes: () => changes,
-    view: async (path) => ({ status: 200, type: 'text/html; charset=utf-8', body: modules.pageDocument('', store.getPage(Number(path.split('/')[1]))), policy: modules.PAGE_POLICY })
-  })
+  const { server, change } = await serveApp(checkout, modules, store)
   // How many rows there are in the end.
   const items = store.listItems()
-  const nextWeek = new Date()
-  nextWeek.setDate(nextWeek.getDate() + 7)
   const rows = {
     sidebar: modules.logic.treeRows(items).length + items.filter((item) => item.pinned).length,
     list: store.listTasks(ids.bigList).length,
     trash: store.listTrash().length,
-    overview: () => store.listDueTasks(modules.logic.todayIso(nextWeek)).length + items.filter((item) => item.type === 'board' || item.type === 'list').length
+    overview: () => store.listDueTasks(dayFromToday(7)).length + items.filter((item) => item.type === 'board' || item.type === 'list').length
   }
   // Another program saves something, so nothing that is kept in memory is valid any more.
   const other = modules.openDatabase(join(folder, side, 'slateforge.db'))
   const forget = () => other.exec("UPDATE settings SET value = value")
-  return { ids, db, store, server, rows, forget, other, change: () => (changes += 1) }
+  return { ids, db, store, server, rows, forget, other, change }
 }
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME, headless: true })
@@ -139,6 +121,12 @@ const freshPage = async (page, address) => {
 }
 
 // `before` prepares and is not timed. `act` returns the time in the page.
+const toggleFolder = ({ page }) => page.evaluate(() => window.untilPainted(() => document.querySelector('.sidebar-row .chevron').closest('.sidebar-row').click()))
+const cancelDrag = async ({ page }) => {
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+}
+
 const scenarios = {
   'load the app': {
     act: async ({ page, address, rows }) => {
@@ -171,8 +159,8 @@ const scenarios = {
     act: ({ page }) => open(page, 'Small note', '.note-content')
   },
   'fold a folder': {
-    act: ({ page }) => page.evaluate(() => window.untilPainted(() => document.querySelector('.sidebar-row .chevron').closest('.sidebar-row').click())),
-    after: ({ page }) => page.evaluate(() => window.untilPainted(() => document.querySelector('.sidebar-row .chevron').closest('.sidebar-row').click()))
+    act: toggleFolder,
+    after: toggleFolder
   },
   'type one letter in the sidebar filter': {
     before: async ({ page }) => {
@@ -291,10 +279,7 @@ const scenarios = {
       await page.mouse.move(604, 320, { steps: 3 })
     },
     act: moveMouse(604, 420),
-    after: async ({ page }) => {
-      await page.keyboard.press('Escape')
-      await page.mouse.up()
-    }
+    after: cancelDrag
   },
   'big board: move a dragged card by some rows': {
     before: async ({ page }) => {
@@ -305,10 +290,7 @@ const scenarios = {
       await page.mouse.move(box.x + 104, box.y + 30, { steps: 3 })
     },
     act: moveMouse(500, 420),
-    after: async ({ page }) => {
-      await page.keyboard.press('Escape')
-      await page.mouse.up()
-    }
+    after: cancelDrag
   },
   'big note: type one letter': {
     before: async ({ page }) => {
@@ -336,10 +318,7 @@ const scenarios = {
       page.dragY = box.y + 30
     },
     act: (target) => moveMouse(200, target.page.dragY + 32)(target),
-    after: async ({ page }) => {
-      await page.keyboard.press('Escape')
-      await page.mouse.up()
-    }
+    after: cancelDrag
   },
   'show a change of the command line tool': {
     before: ({ page }) => open(page, 'Small list', '.task-row'),
@@ -406,12 +385,9 @@ for (const [name, scenario] of Object.entries(scenarios)) {
     }
   }
 }
-const result = process.env.RESULT
 report(`Until the result is on the screen, ${size} data`, times)
-if (result) process.env.RESULT = result.replace('.json', '-busy.json')
-report(`Work of the browser's main thread, ${size} data`, busy)
-if (result) process.env.RESULT = result.replace('.json', '-sizes.json')
-if (Object.keys(sizes).length > 0) report(`After loading the app, ${size} data`, sizes, '')
+report(`Work of the browser's main thread, ${size} data`, busy, 'ms', '-busy')
+if (Object.keys(sizes).length > 0) report(`After loading the app, ${size} data`, sizes, '', '-sizes')
 await browser.close()
 for (const { server, db, other } of Object.values(sides)) {
   server.close()

@@ -59,9 +59,6 @@ const READS = {
   getFilePath: () => [id()],
   search: () => [pick([...WORDS, 'k', 'i', 'a b', 'plan garden', 'x'])]
 }
-// Times differ between the two sides. Equal ones leave the order open.
-const clean = (value) => JSON.stringify(value)?.replace(/"\d{4}-\d\d-\d\dT[^"]*"/g, '"time"')
-
 const realNow = Date.prototype.toISOString
 let clock = 0
 Date.prototype.toISOString = () => realNow.call(new Date(1_700_000_000_000 + clock))
@@ -71,7 +68,7 @@ let errors = 0
 function both(name, args) {
   const results = stores.map(({ store, runCommand }) => {
     try {
-      return clean(name === 'tree' ? runCommand(store, ['tree']) : store[name](...args))
+      return JSON.stringify(name === 'tree' ? runCommand(store, ['tree']) : store[name](...args))
     } catch (error) {
       return `Error: ${error.message}`
     }
