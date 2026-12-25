@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { treeRows } from '../shared/logic'
 import type { Store } from './db'
 
@@ -114,6 +115,14 @@ function tree(store: Store): string {
       return `${'  '.repeat(depth)}[${item.id}] ${item.type}  ${item.title}${count ? `  (${count} open)` : ''}`
     })
     .join('\n')
+}
+
+// The folder with the data file. Without a known folder the tool must stop: it
+// would otherwise make a new empty data file and report success.
+export function dataFolder(env: NodeJS.ProcessEnv): string {
+  if (env.SLATEFORGE_DATA_DIR) return env.SLATEFORGE_DATA_DIR
+  if (env.APPDATA) return join(env.APPDATA, 'Slateforge')
+  throw new Error('The data folder is unknown. Set SLATEFORGE_DATA_DIR to it.')
 }
 
 // Runs one command and returns the text to print.

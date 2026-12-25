@@ -2,13 +2,12 @@
 // same data file as the app, whether the app is running or not.
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { runCommand } from './agent'
+import { dataFolder, runCommand } from './agent'
 import { createStore, openDatabase } from './db'
 
-const dataDir = process.env.SLATEFORGE_DATA_DIR ?? join(process.env.APPDATA ?? '.', 'Slateforge')
-const dataFile = join(dataDir, 'slateforge.db')
-
 try {
+  const dataDir = dataFolder(process.env)
+  const dataFile = join(dataDir, 'slateforge.db')
   const words = process.argv.slice(2)
   if (words[0] === 'where') {
     console.log(dataFile)

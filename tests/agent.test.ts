@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { parseArguments, runCommand } from '../src/main/agent'
+import { dataFolder, parseArguments, runCommand } from '../src/main/agent'
 import { createStore, openDatabase, type Store } from '../src/main/db'
 
 let store: Store
@@ -10,6 +10,18 @@ const run = (...words: string[]): string => runCommand(store, words)
 
 beforeEach(() => {
   store = createStore(openDatabase(':memory:'))
+})
+
+describe('dataFolder', () => {
+  it('is the folder of the app, or the one that is given', () => {
+    expect(dataFolder({ APPDATA: 'roaming' })).toBe(join('roaming', 'Slateforge'))
+    expect(dataFolder({ APPDATA: 'roaming', SLATEFORGE_DATA_DIR: 'other' })).toBe('other')
+  })
+
+  it('is never a new folder at the current place', () => {
+    expect(() => dataFolder({})).toThrow('SLATEFORGE_DATA_DIR')
+    expect(() => dataFolder({ APPDATA: '', SLATEFORGE_DATA_DIR: '' })).toThrow('SLATEFORGE_DATA_DIR')
+  })
 })
 
 describe('parseArguments', () => {
