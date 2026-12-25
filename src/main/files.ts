@@ -125,6 +125,8 @@ export function writeText(path: string, text: string, expected: string): void {
   if (real.startsWith('\\\\')) throw new Error('Files on network drives are never changed.')
   if (fileKind(path) !== 'markdown' || fileKind(real) !== 'markdown') throw new Error('Only Markdown files can be changed.')
   const current = readTextNow(real)
+  // The last save of a browser tab can come twice.
+  if (withoutMark(current) === text) return
   if (withoutMark(current) !== expected) {
     throw new Error('The file was changed by another program. Your last changes are not saved. Copy them before you leave this view.')
   }

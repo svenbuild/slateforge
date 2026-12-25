@@ -80,6 +80,12 @@ describe('reading and writing', () => {
     expect(readFileSync(file('shared.md'), 'utf8')).toBe('version from the other program')
   })
 
+  it('accepts a text that the file already has', () => {
+    writeFileSync(file('twice.md'), 'saved')
+    writeText(file('twice.md'), 'saved', 'before')
+    expect(readFileSync(file('twice.md'), 'utf8')).toBe('saved')
+  })
+
   it('never writes other kinds of files or files that do not exist', () => {
     expect(() => writeText(file('site', 'index.html'), 'x', '<h1>site</h1>')).toThrow()
     expect(() => writeText(file('paper.pdf'), 'x', '%PDF-1.4')).toThrow()

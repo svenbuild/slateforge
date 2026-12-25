@@ -258,11 +258,11 @@ export const TextEditor = memo(function TextEditor(props: {
   }
 
   // Writes unsaved changes. `blocking` is for a closing window, where an
-  // async call could get lost.
-  const save = (blocking = false): void => {
+  // async call could get lost. Tells whether the save is still on its way.
+  const save = (blocking = false): boolean => {
     window.clearTimeout(timer.current)
     const current = editorRef.current
-    if (!dirty.current || !current || locked.current) return
+    if (!dirty.current || !current || locked.current) return false
     dirty.current = false
     const shownBefore = shown.current
     let markdown: string | undefined
@@ -280,7 +280,7 @@ export const TextEditor = memo(function TextEditor(props: {
       // A new column width changes nothing in the Markdown text. Then there
       // is nothing to write to the file.
       markdown = current.getMarkdown()
-      if (markdown === shownBefore) return
+      if (markdown === shownBefore) return false
       shown.current = markdown
     }
     const previous = stored.current
@@ -293,6 +293,7 @@ export const TextEditor = memo(function TextEditor(props: {
       shown.current = shownBefore
       throw error
     })
+    return saved.done !== null
   }
 
   // A Markdown reader of its own. By default all editors share one, each adds
@@ -398,7 +399,10 @@ export const TextEditor = memo(function TextEditor(props: {
 
   // Save what the timer did not save yet when the window closes or the note is left.
   useEffect(() => {
-    const onUnload = (): void => save(true)
+    const onUnload = (event: BeforeUnloadEvent): void => {
+      // The browser then asks whether to leave. Meanwhile the text arrives.
+      if (save(true)) event.preventDefault()
+    }
     window.addEventListener('beforeunload', onUnload)
     return () => {
       window.removeEventListener('beforeunload', onUnload)

@@ -14,9 +14,8 @@ const fileSource = (itemId: number): EditorSource => ({
   load: () => api.readFileText(itemId),
   parse: (text) => text,
   save: (editor, blocking, previous, markdown = editor.getMarkdown()) => {
-    if (!blocking) return { stored: markdown, done: api.writeFileText(itemId, markdown, previous) }
-    api.writeFileTextSync(itemId, markdown, previous)
-    return { stored: markdown, done: null }
+    const write = blocking ? api.writeFileTextSync : api.writeFileText
+    return { stored: markdown, done: write(itemId, markdown, previous) }
   }
 })
 

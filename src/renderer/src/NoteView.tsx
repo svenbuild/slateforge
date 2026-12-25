@@ -22,9 +22,7 @@ const noteSource = (itemId: number): EditorSource => ({
   save: (editor, blocking) => {
     const json = JSON.stringify(editor.getJSON())
     const text = editor.getText({ blockSeparator: '\n' })
-    if (!blocking) return { stored: json, done: api.saveNote(itemId, json, text) }
-    api.saveNoteSync(itemId, json, text)
-    return { stored: json, done: null }
+    return { stored: json, done: blocking ? api.saveNoteSync(itemId, json, text) : api.saveNote(itemId, json, text) }
   }
 })
 

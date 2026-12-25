@@ -8,6 +8,9 @@ declare global {
 }
 
 const CHANGE_POLL_MS = 250
+// A browser lets a request outlive its tab only up to 64 KB, all of them together.
+const MAX_CLOSING_BYTES = 65_536
+const isLong = (args: unknown[]): boolean => new Blob([JSON.stringify(args)]).size > MAX_CLOSING_BYTES
 const KEY_STORE = 'slateforge-key'
 
 // The secret key comes in the address behind "#" when the app opens the
@@ -51,21 +54,55 @@ function browserApi(): RendererApi {
     return data.result
   }
 
-  const call = (method: string, args: unknown[], keepalive = false): Promise<unknown> => {
-    // The regular look at a linked file only reads. It skips the queue, so a
-    // hanging network drive cannot hold up the saves behind it.
-    if (method === 'getFileInfo') return request(method, args, keepalive)
-    const result = queue.then(() => request(method, args, keepalive))
+  // Calls that have not ended, as "saveNote 12", and how many of them have a
+  // long text. Closing the tab would stop a long text. So the browser first asks
+  // whether to leave, and meanwhile it arrives.
+  let open: string[] = []
+  let openLong = 0
+  window.addEventListener('beforeunload', (event) => {
+    if (openLong > 0) event.preventDefault()
+  })
+
+  // Runs `send` once everything before it has ended.
+  const enqueue = (name: string, long: boolean, send: () => Promise<unknown>): Promise<unknown> => {
+    open.push(name)
+    if (long) openLong += 1
+    const result = queue.then(send).finally(() => {
+      // Calls end in their order.
+      open = open.slice(1)
+      if (long) openLong -= 1
+    })
     queue = result.catch(() => {})
     return result
   }
 
+  const call = (method: string, args: unknown[]): Promise<unknown> => {
+    // The regular look at a linked file only reads. It skips the queue, so a
+    // hanging network drive cannot hold up the saves behind it.
+    if (method === 'getFileInfo') return request(method, args, false)
+    return enqueue(`${method} ${args[0]}`, isLong(args), () => request(method, args, false))
+  }
+
+  // The tab may be closing, so this save does not wait in the queue: it is
+  // sent at once. `keepalive` lets the browser finish a short request. A long
+  // one can still fail while the tab stays open, so the editor waits for it.
+  const saveOnClose = (method: string, args: unknown[]): Promise<unknown> | null => {
+    const long = isLong(args)
+    const name = `${method} ${args[0]}`
+    const sent = request(method, args, !long)
+    sent.catch(() => {})
+    // An older save of the same text could arrive after this one. If the tab
+    // stays, the text is then sent once more when its turn comes.
+    const again = open.includes(name)
+    const result = enqueue(name, long, () => (again ? request(method, args, !long) : sent))
+    if (long) return result
+    result.catch(() => {})
+    return null
+  }
+
   const api: Record<string, unknown> = {
-    // The tab may be closing, so this save does not wait in the queue: it is
-    // sent at once. `keepalive` lets the browser finish the request (up to
-    // about 64 KB, a longer note is saved by the normal timer instead).
-    saveNoteSync: (...args: unknown[]) => void request('saveNote', args, true).catch(() => {}),
-    writeFileTextSync: (...args: unknown[]) => void request('writeFileText', args, true).catch(() => {}),
+    saveNoteSync: (...args: unknown[]) => saveOnClose('saveNote', args),
+    writeFileTextSync: (...args: unknown[]) => saveOnClose('writeFileText', args),
     pathOfFile: () => '',
     onExternalChange: (callback: () => void) => {
       const timer = window.setInterval(async () => {

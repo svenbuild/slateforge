@@ -280,9 +280,10 @@ export type RendererApi = AsyncApi<Api> & {
   updates?: AsyncApi<UpdateApi> & {
     onChange(callback: (state: UpdateState) => void): () => void
   }
-  // Saves that must not get lost while the window or tab is closing.
-  saveNoteSync(itemId: number, contentJson: string, contentText: string): void
-  writeFileTextSync(itemId: number, text: string, expected: string): void
+  // Saves that must not get lost while the window or tab is closing. A promise
+  // means that a browser tab must not close before it ends.
+  saveNoteSync(itemId: number, contentJson: string, contentText: string): Promise<unknown> | null
+  writeFileTextSync(itemId: number, text: string, expected: string): Promise<unknown> | null
   // Calls back when another program (the command line tool) changed the
   // data. Returns a function that stops the calls again.
   onExternalChange(callback: () => void): () => void
