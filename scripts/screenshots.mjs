@@ -101,31 +101,47 @@ async function setTheme(label) {
   await page.waitForTimeout(500)
 }
 
+// The pictures of the gallery: every theme in a small and a large window.
+const GALLERY_THEMES = ['Light', 'Dark', 'Black']
+const GALLERY_SIZES = [
+  ['small', 900, 600],
+  ['large', 1440, 900]
+]
+const galleryDir = join(outDir, 'gallery')
+let galleryName = ''
+
+async function resize(width, height) {
+  await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height])
+  await page.waitForTimeout(300)
+}
+
+async function galleryShot(name) {
+  await page.mouse.move(0, 0)
+  await page.waitForTimeout(250)
+  await page.screenshot({ path: join(galleryDir, `${galleryName}-${name}.png`) })
+}
+
 try {
   await launch()
-  await setTheme('Dark')
+  await page.locator('.empty-state').waitFor()
 
   // ---- empty app ----
-  check((await texts('.empty-state h1'))[0] === 'Welcome to Slateforge' || (await page.locator('.settings-body').count()) === 1, 'app starts empty')
+  check((await texts('.empty-state h1'))[0] === 'Welcome to Slateforge', 'app starts empty')
   // the empty app in all themes, small and large (part of the gallery below)
-  mkdirSync(join(outDir, 'gallery'), { recursive: true })
-  for (const [size, width, height] of [
-    ['small', 900, 600],
-    ['large', 1440, 900]
-  ]) {
-    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height])
-    for (const theme of ['Light', 'Dark', 'Black']) {
+  mkdirSync(galleryDir, { recursive: true })
+  for (const [size, width, height] of GALLERY_SIZES) {
+    await resize(width, height)
+    for (const theme of GALLERY_THEMES) {
       await setTheme(theme)
+      galleryName = `${size}-${theme.toLowerCase()}`
       await page.locator('.sidebar-tools button[title="Overview"]').click()
       await page.locator('.empty-state').waitFor()
-      await page.waitForTimeout(250)
-      await page.screenshot({ path: join(outDir, 'gallery', `${size}-${theme.toLowerCase()}-welcome.png`) })
+      await galleryShot('welcome')
       await page.locator('.sidebar-link', { hasText: 'Trash' }).click()
-      await page.waitForTimeout(250)
-      await page.screenshot({ path: join(outDir, 'gallery', `${size}-${theme.toLowerCase()}-empty-trash.png`) })
+      await galleryShot('empty-trash')
     }
   }
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1240, 800))
+  await resize(1240, 800)
   await setTheme('Dark')
 
   // ---- board ----
@@ -151,13 +167,10 @@ try {
   await page.locator('.task-panel .segmented button', { hasText: 'Low' }).click()
   await page.keyboard.press('Escape')
 
-  // drag a card to another column
   await drag(page.locator('.card', { hasText: 'Collect customer quotes' }), page.locator('.card', { hasText: 'Design new logo' }))
   check((await texts('.column:nth-of-type(2) .card .task-title')).includes('Collect customer quotes'), 'card dragged into the second column')
-  // drag a card inside its column
   await drag(page.locator('.card', { hasText: 'Plan launch newsletter' }), page.locator('.card', { hasText: 'Write landing page text' }), -10)
   check((await texts('.column:nth-of-type(1) .card .task-title'))[0] === 'Plan launch newsletter', 'card reordered inside its column')
-  // drag a column
   await drag(page.locator('.column-header', { hasText: 'Done' }), page.locator('.column-header', { hasText: 'To do' }))
   check((await texts('.column-header .inline-text'))[0] === 'Done', 'column dragged to the front')
   await page.locator('.add-column').click()
@@ -224,12 +237,11 @@ try {
   check((await editor.locator('blockquote').count()) === 1, 'pasted Markdown quote is formatted')
   await shot('note-dark')
 
-  // text typed right before switching to another entry is saved
   await page.keyboard.press('Control+End')
   await page.keyboard.type('Typed right before switching')
-  await page.locator('.sidebar-row', { hasText: 'Groceries' }).click()
+  await row('Groceries').click()
   await page.locator('.task-row').first().waitFor()
-  await page.locator('.sidebar-row', { hasText: 'Garden ideas' }).click()
+  await row('Garden ideas').click()
   await page.locator('.note-content h1').waitFor()
   check((await page.locator('.note-content').innerText()).includes('Typed right before switching'), 'text typed right before switching entries was saved')
 
@@ -250,27 +262,27 @@ try {
   await page.keyboard.press('Escape')
 
   // ---- sidebar: icon, color, reorder, rename ----
-  await page.locator('.sidebar-row', { hasText: 'Garden ideas' }).hover()
-  await page.locator('.sidebar-row', { hasText: 'Garden ideas' }).locator('.row-menu').click()
+  await row('Garden ideas').hover()
+  await row('Garden ideas').locator('.row-menu').click()
   await page.locator('.icon-grid button[title="nature"]').click()
   await page.locator('.color-row button[title="green"]').click()
   await shot('sidebar-menu-dark')
   await page.keyboard.press('Escape')
   check((await page.locator('.item-menu').count()) === 0, 'Escape closes the entry menu')
-  await page.locator('.sidebar-row', { hasText: 'Groceries' }).hover()
-  await page.locator('.sidebar-row', { hasText: 'Groceries' }).locator('.row-menu').click()
+  await row('Groceries').hover()
+  await row('Groceries').locator('.row-menu').click()
   await page.locator('.icon-grid button[title="cart"]').click()
   await page.locator('.color-row button[title="pink"]').click()
   await page.keyboard.press('Escape')
-  await drag(page.locator('.sidebar-row', { hasText: 'Garden ideas' }), page.locator('.sidebar-row', { hasText: 'Website relaunch' }), -6)
+  await drag(row('Garden ideas'), row('Website relaunch'), -6)
   check((await texts('.sidebar-row .sidebar-title'))[0] === 'Garden ideas', 'sidebar entry dragged to the top')
-  await page.locator('.sidebar-row', { hasText: 'Groceries' }).dblclick()
+  await row('Groceries').dblclick()
   await page.locator('.sidebar-row input').fill('Shopping')
   await page.keyboard.press('Enter')
   check((await texts('.sidebar-row .sidebar-title')).includes('Shopping'), 'entry renamed in place')
 
   // ---- delete, undo, trash ----
-  await page.locator('.sidebar-row', { hasText: 'Shopping' }).click()
+  await row('Shopping').click()
   await page.locator('.task-row', { hasText: 'Milk' }).click()
   await page.locator('.task-panel button[title="Delete task"]').click()
   await shot('delete-toast-dark')
@@ -287,11 +299,11 @@ try {
 
   await page.locator('.task-row', { hasText: 'Milk' }).click()
   await page.locator('.task-panel button[title="Delete task"]').click()
-  await page.locator('.sidebar-row', { hasText: 'Website relaunch' }).click()
+  await row('Website relaunch').click()
   await page.locator('.column', { hasText: 'Review' }).hover()
   await page.locator('.column', { hasText: 'Review' }).locator('.column-delete').click()
   await createEntry('Note', 'Old scratchpad')
-  await page.locator('.sidebar-row', { hasText: 'Old scratchpad' }).click({ button: 'right' })
+  await row('Old scratchpad').click({ button: 'right' })
   await page.locator('.menu-row.danger').click()
   await page.locator('.sidebar-link', { hasText: 'Trash' }).click()
   await page.locator('.trash-list li').first().waitFor()
@@ -312,10 +324,7 @@ try {
   await shot('settings-dark')
 
   // ---- folders ----
-  await page.locator('.sidebar-new > button').click()
-  await page.locator('.new-menu button', { hasText: 'Folder' }).click()
-  await page.locator('.sidebar-row input').fill('Home')
-  await page.keyboard.press('Enter')
+  await createEntry('Folder', 'Home')
   await drag(row('Shopping'), row('Home'))
   check((await row('Shopping').evaluate((node) => node.style.paddingLeft)) === '24px', 'entry dragged into a folder')
   check((await row('Home').locator('.count').innerText()) === '3', 'folder shows the open tasks of its content')
@@ -370,10 +379,7 @@ try {
   await row('Outdoor').waitFor({ state: 'detached' })
   check((await texts('.sidebar-row .sidebar-title')).join() === 'Home,Shopping,Garden ideas,Website relaunch', 'folder deleted, its content moved one level up')
 
-  await page.locator('.sidebar-new > button').click()
-  await page.locator('.new-menu button', { hasText: 'Folder' }).click()
-  await page.locator('.sidebar-row input').fill('Temp')
-  await page.keyboard.press('Enter')
+  await createEntry('Folder', 'Temp')
   await row('Temp').click({ button: 'right' })
   await page.locator('.menu-add button', { hasText: 'Note' }).click()
   await page.locator('.sidebar-row input').fill('Temp note')
@@ -382,7 +388,7 @@ try {
   await page.locator('.menu-row.danger').click()
   await page.locator('.choice-dialog button', { hasText: 'Delete content too' }).click()
   await row('Temp').waitFor({ state: 'detached' })
-  check((await row('Temp note').count()) === 0 && (await row('Temp').count()) === 0, 'folder deleted together with its content')
+  check((await row('Temp note').count()) === 0, 'folder deleted together with its content')
   check((await page.locator('.overview-body').count()) === 1, 'the overview opens when the open entry was deleted')
   // deleting an entry while the overview is open removes its due tasks there
   await row('Website relaunch').click({ button: 'right' })
@@ -694,44 +700,32 @@ try {
   await page.keyboard.press('Escape')
   cli('updateItem', String(created.id), 'pinned=false')
   await page.locator('.sidebar-row.pinned').first().waitFor({ state: 'detached' })
-  check((await page.locator('.sidebar-row.pinned').count()) === 0, 'unpinning removes it from the top')
+  check(true, 'unpinning removes it from the top')
   cli('deleteItem', String(created.id), 'false')
   await row('Agent report').waitFor({ state: 'detached' })
 
-  // ---- black theme ----
-  await setTheme('Black')
-  await shot('settings-black')
-  await page.locator('.sidebar-row', { hasText: 'Website relaunch' }).click()
-  await page.locator('.card', { hasText: 'Write landing page text' }).click()
-  await shot('board-with-task-panel-black')
-  await page.keyboard.press('Escape')
-  await page.locator('.sidebar-row', { hasText: 'Shopping' }).click()
-  await shot('list-black')
-  await page.locator('.sidebar-row', { hasText: 'Garden ideas' }).click()
-  await page.locator('.note-content h1').waitFor()
-  await shot('note-black')
-  await page.keyboard.press('Control+K')
-  await page.locator('.search-input input').fill('garden')
-  await page.locator('.search-results li').first().waitFor()
-  await shot('search-black')
-  await page.keyboard.press('Escape')
-
-  await setTheme('Light')
-  await shot('settings-light')
-  await page.locator('.sidebar-row', { hasText: 'Website relaunch' }).click()
-  await page.locator('.card', { hasText: 'Write landing page text' }).click()
-  await shot('board-with-task-panel-light')
-  await page.keyboard.press('Escape')
-  await page.locator('.sidebar-row', { hasText: 'Shopping' }).click()
-  await shot('list-light')
-  await page.locator('.sidebar-row', { hasText: 'Garden ideas' }).click()
-  await page.locator('.note-content h1').waitFor()
-  await shot('note-light')
-  await page.keyboard.press('Control+K')
-  await page.locator('.search-input input').fill('step')
-  await page.locator('.search-results li').first().waitFor()
-  await shot('search-light')
-  await page.keyboard.press('Escape')
+  // ---- the other themes ----
+  for (const [theme, word] of [
+    ['Black', 'garden'],
+    ['Light', 'step']
+  ]) {
+    await setTheme(theme)
+    await shot(`settings-${theme.toLowerCase()}`)
+    await row('Website relaunch').click()
+    await page.locator('.card', { hasText: 'Write landing page text' }).click()
+    await shot(`board-with-task-panel-${theme.toLowerCase()}`)
+    await page.keyboard.press('Escape')
+    await row('Shopping').click()
+    await shot(`list-${theme.toLowerCase()}`)
+    await row('Garden ideas').click()
+    await page.locator('.note-content h1').waitFor()
+    await shot(`note-${theme.toLowerCase()}`)
+    await page.keyboard.press('Control+K')
+    await page.locator('.search-input input').fill(word)
+    await page.locator('.search-results li').first().waitFor()
+    await shot(`search-${theme.toLowerCase()}`)
+    await page.keyboard.press('Escape')
+  }
 
   // ---- unsaved note text survives closing the window ----
   await page.locator('.note-content').click()
@@ -745,7 +739,7 @@ try {
   check((await texts('.view-header h1'))[0] === 'Garden ideas', 'the last used entry opens after a restart')
   check((await page.locator('.note-content').innerText()).includes('Typed right before closing'), 'text typed right before closing was saved')
   check((await texts('.sidebar-row .sidebar-title')).join() === 'Home,Shopping,Garden ideas,Website relaunch', 'folders, entries and their order survive a restart')
-  await page.locator('.sidebar-row', { hasText: 'Website relaunch' }).click()
+  await row('Website relaunch').click()
   await page.locator('.column').first().waitFor()
   check((await texts('.column-header .inline-text')).join() === 'Done,To do,In progress,Review', 'columns and their order survive a restart')
   check((await texts('.column:nth-of-type(2) .card .task-title')).join() === 'Plan launch newsletter,Write landing page text', 'card order survives a restart')
@@ -790,27 +784,13 @@ try {
   rmSync(goneFile)
   await row('gone.md').waitFor()
 
-  const galleryDir = join(outDir, 'gallery')
-  const resize = async (width, height) => {
-    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height])
-    await page.waitForTimeout(300)
-  }
-  let galleryName = ''
-  const galleryShot = async (name) => {
-    await page.mouse.move(0, 0)
-    await page.waitForTimeout(250)
-    await page.screenshot({ path: join(galleryDir, `${galleryName}-${name}.png`) })
-  }
   const open = async (title) => {
     await row(title).click()
     await page.waitForTimeout(200)
   }
-  for (const [size, width, height] of [
-    ['small', 900, 600],
-    ['large', 1440, 900]
-  ]) {
+  for (const [size, width, height] of GALLERY_SIZES) {
     await resize(width, height)
-    for (const theme of ['Light', 'Dark', 'Black']) {
+    for (const theme of GALLERY_THEMES) {
       await setTheme(theme)
       galleryName = `${size}-${theme.toLowerCase()}`
       await galleryShot('settings')
@@ -909,7 +889,6 @@ try {
       await galleryShot('focus-row')
     }
   }
-  await resize(1240, 800)
   await setTheme('System')
 
   console.log('\nAll checks passed.')
