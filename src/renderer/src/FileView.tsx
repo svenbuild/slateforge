@@ -30,23 +30,36 @@ export function FileView({ item, version, onUpdateItem }: ViewProps) {
   const [reloads, setReloads] = useState(0)
   // Why the file cannot be shown, for example because it is too large.
   const [problem, setProblem] = useState('')
+  // Counts up to try again after the file could not be read.
+  const [retries, setRetries] = useState(0)
 
   useEffect(() => {
+    // The editor follows the file by itself.
+    if (text !== null) return
     let stale = false
+    let retry = 0
     const load = async (): Promise<void> => {
       const [loaded, viewBase] = await Promise.all([api.getFileInfo(item.id), getViewBase()])
-      setInfo(loaded)
+      // A change is only taken over below, where it also counts as one. A file
+      // that is gone again is noted here, so its return counts below.
+      setInfo((before) => (before && loaded.exists ? before : loaded))
       setBase(viewBase)
+      const markdown = loaded.exists && loaded.kind === 'markdown' ? await api.readFileText(item.id) : null
+      if (stale) return
       setProblem('')
-      if (!loaded.exists || loaded.kind !== 'markdown') return
-      const markdown = await api.readFileText(item.id)
-      if (!stale) setText((current) => current ?? markdown)
+      setText(markdown)
     }
-    load().catch((error: unknown) => !stale && setProblem(error instanceof Error ? cleanMessage(error.message) : String(error)))
+    load().catch((error: unknown) => {
+      if (stale) return
+      setProblem(error instanceof Error ? cleanMessage(error.message) : String(error))
+      // A file that just came back can still be locked for a moment.
+      retry = window.setTimeout(() => setRetries((current) => current + 1), WATCH_MS)
+    })
     return () => {
       stale = true
+      window.clearTimeout(retry)
     }
-  }, [item.id, version])
+  }, [item.id, version, reloads, retries])
 
   // Looks at the file every moment. When another program changed it, the
   // view shows the new content by itself. The next look only starts after the
