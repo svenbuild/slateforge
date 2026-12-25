@@ -57,11 +57,11 @@ describe('isNetworkPath', () => {
 
 describe('fileInfo', () => {
   it('describes a file and says if it may be changed', async () => {
-    expect(await fileInfo(file('notes.md'))).toMatchObject({ name: 'notes.md', kind: 'markdown', exists: true, writable: true })
-    expect((await fileInfo(file('notes.md'))).modified).toBeGreaterThan(0)
-    expect((await fileInfo(file('missing.md'))).modified).toBe(0)
+    const notes = await fileInfo(file('notes.md'))
+    expect(notes).toMatchObject({ name: 'notes.md', kind: 'markdown', exists: true, writable: true })
+    expect(notes.modified).toBeGreaterThan(0)
     expect(await fileInfo(file('paper.pdf'))).toMatchObject({ kind: 'pdf', exists: true, writable: false })
-    expect(await fileInfo(file('missing.md'))).toMatchObject({ exists: false, writable: false })
+    expect(await fileInfo(file('missing.md'))).toMatchObject({ exists: false, writable: false, modified: 0 })
     expect(await fileInfo(dir)).toMatchObject({ exists: false })
     expect(await fileInfo('')).toMatchObject({ exists: false })
   })
@@ -133,10 +133,11 @@ describe('reading and writing', () => {
 describe('viewFile', () => {
   it('gives an HTML file and what lies next to it', async () => {
     const html = file('site', 'index.html')
-    expect(await viewFile(html, 'index.html')).toMatchObject({ status: 200, type: 'text/html; charset=utf-8' })
+    const page = await viewFile(html, 'index.html')
+    expect(page).toMatchObject({ status: 200, type: 'text/html; charset=utf-8' })
     // locked in, also when opened in a window of its own
-    expect((await viewFile(html, 'index.html')).policy).toContain('sandbox allow-scripts')
-    expect((await viewFile(html, 'index.html')).policy).not.toContain('allow-same-origin')
+    expect(page.policy).toContain('sandbox allow-scripts')
+    expect(page.policy).not.toContain('allow-same-origin')
     expect(await viewFile(html, 'style.css')).toMatchObject({ status: 200, type: 'text/css' })
     expect(await viewFile(html, 'img/logo.png')).toMatchObject({ status: 200, type: 'image/png' })
   })
@@ -151,8 +152,9 @@ describe('viewFile', () => {
   })
 
   it('gives a PDF only itself, and Markdown not at all', async () => {
-    expect(await viewFile(file('paper.pdf'), 'paper.pdf')).toMatchObject({ status: 200, type: 'application/pdf' })
-    expect((await viewFile(file('paper.pdf'), 'paper.pdf')).policy).toBeUndefined()
+    const pdf = await viewFile(file('paper.pdf'), 'paper.pdf')
+    expect(pdf).toMatchObject({ status: 200, type: 'application/pdf' })
+    expect(pdf.policy).toBeUndefined()
     expect((await viewFile(file('paper.pdf'), 'other.pdf')).status).toBe(404)
     expect((await viewFile(file('notes.md'), 'notes.md')).status).toBe(404)
   })

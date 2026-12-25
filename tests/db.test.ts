@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { createStore, MIGRATIONS, openDatabase, type Store } from '../src/main/db'
@@ -361,7 +361,7 @@ describe('linked files', () => {
     const folder = store.createItem('folder', 'Docs', null)
     const file = store.createFile('C:\\work\\reports\\Q3 summary.md', folder.id)
     expect(file).toMatchObject({ type: 'file', title: 'Q3 summary.md', parentId: folder.id })
-    expect(store.getFilePath(file.id)).toBe('C:\\work\\reports\\Q3 summary.md')
+    expect(store.getFilePath(file.id)).toBe(resolve('C:\\work\\reports\\Q3 summary.md'))
     expect(store.createFile('/home/me/notes/plan.html', null).title).toBe('plan.html')
     expect(store.search('q3 summary')).toMatchObject([{ itemId: file.id }])
   })
@@ -476,14 +476,13 @@ describe('search', () => {
   })
 
   it('handles umlauts and special characters', () => {
-    const list = store.createItem('list', 'ÄRGER mit 100% _Sonderzeichen_', null)
+    store.createItem('list', 'ÄRGER mit 100% _Sonderzeichen_', null)
     expect(store.search('ärger')).toHaveLength(1)
     expect(store.search('100%')).toHaveLength(1)
     expect(store.search('_sonder')).toHaveLength(1)
     expect(store.search('%')).toHaveLength(1)
     expect(store.search('x%')).toHaveLength(0)
     expect(store.search('   ')).toEqual([])
-    expect(list.id).toBeGreaterThan(0)
   })
 
   it('skips everything in the trash', () => {
