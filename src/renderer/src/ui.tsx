@@ -1,16 +1,12 @@
 import { PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { Check, ExternalLink, Flag } from 'lucide-react'
-import { startTransition, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import { dateInDays, makeSnippet } from '../../shared/logic'
-import type { Item, ItemPatch, Task, TaskPatch, Theme, TrashKind } from '../../shared/types'
+import { startTransition, useEffect, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import { dateInDays } from '../../shared/logic'
+import type { Item, ItemPatch, Snippet, Task, TaskPatch, Theme, TrashEntry } from '../../shared/types'
 import { api, inBrowser } from './api'
 import { ItemIcon } from './icons'
 
-export interface Deleted {
-  kind: TrashKind
-  id: number
-  title: string
-}
+export type Deleted = Pick<TrashEntry, 'kind' | 'id' | 'title'>
 
 // Props shared by the views of an entry.
 export interface ViewProps {
@@ -133,15 +129,7 @@ export function ChoiceDialog(props: {
   onCancel: () => void
 }) {
   const { onCancel } = props
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      onCancel()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [onCancel])
+  useEscape(onCancel)
 
   return (
     <div className="overlay-backdrop centered" onMouseDown={onCancel}>
@@ -200,6 +188,8 @@ function formatDue(date: string, today: string): string {
   return (sameYear ? DAY_FORMAT : DAY_YEAR_FORMAT).format(Date.UTC(year, month - 1, day))
 }
 
+export const PRIORITY_LABEL = { low: 'Low', medium: 'Medium', high: 'High' }
+
 // Small line below a task title: priority (only when not medium) and due date.
 // `today` is given, so rows that are only drawn after a change also follow a new day.
 export function TaskMeta({ task, today }: { task: Task; today: string }) {
@@ -210,7 +200,7 @@ export function TaskMeta({ task, today }: { task: Task; today: string }) {
       {task.priority !== 'medium' && (
         <span className={`pill priority-${task.priority}`}>
           <Flag size={11} />
-          {task.priority === 'high' ? 'High' : 'Low'}
+          {PRIORITY_LABEL[task.priority]}
         </span>
       )}
       {task.dueDate !== null && <span className={`pill ${overdue ? 'overdue' : ''}`}>{formatDue(task.dueDate, today)}</span>}
@@ -218,9 +208,8 @@ export function TaskMeta({ task, today }: { task: Task; today: string }) {
   )
 }
 
-// Marks the first match of the query inside a text.
-export function Highlight({ text, query }: { text: string; query: string }) {
-  const parts = makeSnippet(text, query, 1000)
+// A text with its first match marked.
+export function Highlight({ parts }: { parts: Snippet }) {
   return (
     <>
       {parts.before}
@@ -230,8 +219,40 @@ export function Highlight({ text, query }: { text: string; query: string }) {
   )
 }
 
+// A ref that always holds the newest value and stays the same itself. Rows get
+// their actions in one, so they are only drawn again when their data changed.
+export function useLatest<T>(value: T): RefObject<T> {
+  const ref = useRef(value)
+  ref.current = value
+  return ref
+}
+
+// The task that is open in the panel of a board or list.
+export function useSelectedTask(focusTask: ViewProps['focusTask'], loaded: boolean) {
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  useEffect(() => {
+    if (focusTask) setSelectedId(focusTask.taskId)
+  }, [focusTask])
+  useScrollToSelected(selectedId, loaded)
+  // `openId` is for a load that is still on its way.
+  return { selectedId, setSelectedId, openId: useLatest(selectedId) }
+}
+
+// Closes something with Escape before anything else sees the key.
+export function useEscape(onClose: () => void): void {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [onClose])
+}
+
 // Keeps the selected task on screen, for example after opening a search result.
-export function useScrollToSelected(selectedId: number | null, loaded: boolean): void {
+function useScrollToSelected(selectedId: number | null, loaded: boolean): void {
   useEffect(() => {
     if (selectedId === null || !loaded) return
     document.querySelector('.task-row.selected, .card.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })

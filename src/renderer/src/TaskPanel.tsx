@@ -1,9 +1,7 @@
 import { Trash2, X } from 'lucide-react'
 import { useEffect } from 'react'
 import { PRIORITIES, type Task, type TaskPatch } from '../../shared/types'
-import { Checkbox } from './ui'
-
-const PRIORITY_LABEL = { low: 'Low', medium: 'Medium', high: 'High' }
+import { Checkbox, PRIORITY_LABEL } from './ui'
 
 // Side panel with all details of one task. Every change is saved right away.
 export function TaskPanel(props: {

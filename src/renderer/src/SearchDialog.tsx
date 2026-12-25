@@ -1,5 +1,6 @@
 import { CircleCheck, Search } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { makeSnippet } from '../../shared/logic'
 import type { Item, SearchResult } from '../../shared/types'
 import { api } from './api'
 import { ItemIcon, TYPE_LABEL } from './icons'
@@ -74,7 +75,7 @@ export function SearchDialog(props: { items: Item[]; onOpen: (result: SearchResu
                 <div className="search-text">
                   <div className="search-title">
                     <span className="search-name">
-                      <Highlight text={result.title} query={query} />
+                      <Highlight parts={makeSnippet(result.title, query, 1000)} />
                     </span>
                     <span className="search-context">
                       {result.kind === 'task' ? `Task in ${result.itemTitle}` : TYPE_LABEL[result.itemType]}
@@ -82,9 +83,7 @@ export function SearchDialog(props: { items: Item[]; onOpen: (result: SearchResu
                   </div>
                   {result.snippet && (
                     <div className="search-snippet">
-                      {result.snippet.before}
-                      <mark>{result.snippet.match}</mark>
-                      {result.snippet.after}
+                      <Highlight parts={result.snippet} />
                     </div>
                   )}
                 </div>

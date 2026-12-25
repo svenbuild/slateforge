@@ -26,12 +26,10 @@ export function FileView({ item, version, onUpdateItem }: ViewProps) {
   // The Markdown text as it was first read. The editor follows later changes itself.
   const [text, setText] = useState<string | null>(null)
   const [base, setBase] = useState('')
-  // Counts up to load an HTML or PDF file again after it changed on disk.
+  // Counts up to load the file again after it changed on disk.
   const [reloads, setReloads] = useState(0)
   // Why the file cannot be shown, for example because it is too large.
   const [problem, setProblem] = useState('')
-  // Counts up when the file changed on disk, so the editor reads it again.
-  const [fileVersion, setFileVersion] = useState(0)
 
   useEffect(() => {
     let stale = false
@@ -62,7 +60,6 @@ export function FileView({ item, version, onUpdateItem }: ViewProps) {
       if (now) {
         setInfo((before) => {
           if (!before || (before.modified === now.modified && before.exists === now.exists)) return before
-          setFileVersion((current) => current + 1)
           setReloads((current) => current + 1)
           return now
         })
@@ -107,7 +104,7 @@ export function FileView({ item, version, onUpdateItem }: ViewProps) {
         <p className="empty-text page-empty">This kind of file cannot be shown here. Use "Open with Windows".</p>
       )}
       {info?.exists && info.kind === 'markdown' && text !== null && TextEditor && (
-        <TextEditor source={source} stored={text} version={version + fileVersion} readOnly={!info.writable} protect layoutKey={`table-columns-${item.id}`} />
+        <TextEditor source={source} stored={text} version={version + reloads} readOnly={!info.writable} protect layoutKey={`table-columns-${item.id}`} />
       )}
       {/* An HTML file may run its scripts, but in a frame of its own that cannot reach the app. */}
       {info?.exists && info.kind === 'html' && address && (

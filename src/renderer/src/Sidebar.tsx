@@ -22,7 +22,7 @@ import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'reac
 import { openTaskCounts, resolveDrop, treeRows, type DropMode } from '../../shared/logic'
 import { ITEM_TYPES, type Item, type ItemPatch, type ItemType, type Progress } from '../../shared/types'
 import { COLORS, ICONS, ItemIcon, TYPE_LABEL, colorKey, iconKey } from './icons'
-import { InlineEdit, useDragSensors, useRowLimit } from './ui'
+import { InlineEdit, useDragSensors, useEscape, useLatest, useRowLimit } from './ui'
 
 const INDENT_PX = 16
 // Height of a row, like in styles.css.
@@ -62,18 +62,10 @@ function ItemMenu(props: {
     const onDown = (event: MouseEvent): void => {
       if (!ref.current?.contains(event.target as Node)) props.onClose()
     }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      props.onClose()
-    }
     window.addEventListener('mousedown', onDown)
-    window.addEventListener('keydown', onKey, true)
-    return () => {
-      window.removeEventListener('mousedown', onDown)
-      window.removeEventListener('keydown', onKey, true)
-    }
+    return () => window.removeEventListener('mousedown', onDown)
   })
+  useEscape(props.onClose)
 
   return (
     <div ref={ref} className="item-menu" style={{ top: props.menu.top, left: props.menu.left }}>
@@ -348,17 +340,16 @@ export function Sidebar(props: {
     setDrop((current) => (current?.targetId === next?.targetId && current?.mode === next?.mode ? current : next))
   }
 
-  const onDragEnd = (event: DragEndEvent): void => {
-    const target = findDrop(event)
-    const place = target && resolveDrop(items, Number(event.active.id), target.targetId, target.mode)
-    if (place) props.onMove(Number(event.active.id), place.parentId, place.index)
+  const endDrag = (): void => {
     setDragId(null)
     setDrop(null)
   }
 
-  const onDragCancel = (): void => {
-    setDragId(null)
-    setDrop(null)
+  const onDragEnd = (event: DragEndEvent): void => {
+    const target = findDrop(event)
+    const place = target && resolveDrop(items, Number(event.active.id), target.targetId, target.mode)
+    if (place) props.onMove(Number(event.active.id), place.parentId, place.index)
+    endDrag()
   }
 
   const closeFilter = (): void => {
@@ -373,14 +364,13 @@ export function Sidebar(props: {
     setMenu({ item, top: Math.max(8, top), left: anchor.left })
   }
 
-  const rowActions = useRef<RowActions>(null!)
-  rowActions.current = {
+  const rowActions = useLatest<RowActions>({
     onRenaming: (item, renaming) => props.onRenaming(renaming ? item.id : null),
     onOpen: (item) =>
       item.type === 'folder' ? props.onUpdate(item.id, { collapsed: !item.collapsed }) : props.onOpen(item.id),
     onRename: (item, title) => props.onUpdate(item.id, { title }),
     onMenu: openMenu
-  }
+  })
 
   return (
     <nav className="sidebar">
@@ -422,7 +412,7 @@ export function Sidebar(props: {
         onDragStart={({ active }) => setDragId(Number(active.id))}
         onDragMove={onDragMove}
         onDragEnd={onDragEnd}
-        onDragCancel={onDragCancel}
+        onDragCancel={endDrag}
       >
         <ul className="sidebar-items" ref={list}>
           {pinnedItems.map((item) => (

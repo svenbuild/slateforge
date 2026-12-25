@@ -1,9 +1,9 @@
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { memo, useEffect, useMemo, useState, type RefObject } from 'react'
 import { dateInDays, todayIso, treeRows } from '../../shared/logic'
 import { ENTRY_TYPES, type Item, type ItemType, type Progress, type Task } from '../../shared/types'
 import { api } from './api'
 import { ItemIcon, TYPE_LABEL } from './icons'
-import { Checkbox, TaskMeta, useRowLimit } from './ui'
+import { Checkbox, TaskMeta, useLatest, useRowLimit } from './ui'
 
 const DAYS_AHEAD = 7
 
@@ -15,8 +15,6 @@ function folderPath(itemOf: Map<number, Item>, item: Item): string {
   return before === '' ? parent.title : `${before} / ${parent.title}`
 }
 
-// The actions come in a ref, which stays the same while the functions in it are
-// always the newest. So a row is only drawn again when its own data changed.
 interface RowActions {
   onOpen: (itemId: number, taskId?: number) => void
   onComplete: (task: Task) => void
@@ -103,8 +101,7 @@ export function OverviewView(props: {
         .filter((item) => item.type === 'board' || item.type === 'list'),
     [items]
   )
-  const actions = useRef<RowActions>(null!)
-  actions.current = { onOpen: props.onOpen, onComplete: complete }
+  const actions = useLatest<RowActions>({ onOpen: props.onOpen, onComplete: complete })
   const dueLimit = useRowLimit(due.length)
   const holderLimit = useRowLimit(taskHolders.length)
 

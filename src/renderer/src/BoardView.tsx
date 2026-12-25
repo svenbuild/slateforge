@@ -11,12 +11,12 @@ import {
 import { SortableContext, horizontalListSortingStrategy, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { Plus, Trash2 } from 'lucide-react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useMemo, useState, type FormEvent, type RefObject } from 'react'
 import { keepTypedTitle, moveId, placeRow, reuseRows, todayIso } from '../../shared/logic'
 import type { Column, Task } from '../../shared/types'
 import { api } from './api'
 import { TaskPanel } from './TaskPanel'
-import { Checkbox, InlineEdit, TaskMeta, ViewHeader, useDragSensors, useRowLimit, useSameIds, useScrollToSelected, useTaskActions, type ViewProps } from './ui'
+import { Checkbox, InlineEdit, TaskMeta, ViewHeader, useDragSensors, useLatest, useRowLimit, useSameIds, useSelectedTask, useTaskActions, type ViewProps } from './ui'
 
 // Drag ids are strings so columns and tasks cannot be mixed up.
 const columnDragId = (id: number): string => `column-${id}`
@@ -44,8 +44,6 @@ interface CardActions {
   onToggle: (id: number, done: boolean) => void
 }
 
-// The actions come in a ref, which stays the same while the functions in it
-// are always the newest. So a card is only drawn again when its task changed.
 interface CardProps {
   task: Task
   today: string
@@ -169,10 +167,7 @@ function BoardColumn(props: {
 export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, onTasksChanged }: ViewProps) {
   const [columns, setColumns] = useState<Column[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  // The open task for a load that is still on its way.
-  const openId = useRef(selectedId)
-  openId.current = selectedId
+  const { selectedId, setSelectedId, openId } = useSelectedTask(focusTask, tasks.length > 0)
   const [dragId, setDragId] = useState<string | null>(null)
   const [newColumnId, setNewColumnId] = useState<number | null>(null)
   const { update, remove, edits } = useTaskActions(setTasks, onDeleted, onTasksChanged)
@@ -191,19 +186,13 @@ export function BoardView({ item, version, focusTask, onUpdateItem, onDeleted, o
     reload()
   }, [reload, version])
 
-  useEffect(() => {
-    if (focusTask) setSelectedId(focusTask.taskId)
-  }, [focusTask])
-  useScrollToSelected(selectedId, tasks.length > 0)
-
   const tasksOf = (columnId: number): Task[] => tasks.filter((task) => task.columnId === columnId)
   const selected = tasks.find((task) => task.id === selectedId && columns.some((column) => column.id === task.columnId))
   const dragTask = dragId !== null && !isColumn(dragId) ? tasks.find((task) => task.id === idOf(dragId)) : undefined
   const dragColumn = dragId !== null && isColumn(dragId) ? columns.find((column) => column.id === idOf(dragId)) : undefined
 
   const today = todayIso()
-  const cardActions = useRef<CardActions>(null!)
-  cardActions.current = { onOpen: setSelectedId, onToggle: (id, done) => update(id, { done }) }
+  const cardActions = useLatest<CardActions>({ onOpen: setSelectedId, onToggle: (id, done) => update(id, { done }) })
   const columnIds = useSameIds(columns)
   const columnDragIds = useMemo(() => columnIds.map(columnDragId), [columnIds])
 

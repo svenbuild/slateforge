@@ -2,20 +2,18 @@ import { DndContext, closestCenter, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { memo, useEffect, useMemo, useState, type FormEvent, type RefObject } from 'react'
 import { keepTypedTitle, moveId, reorderSubset, reuseRows, sortTasks, todayIso } from '../../shared/logic'
 import type { SortMode, Task } from '../../shared/types'
 import { api } from './api'
 import { TaskPanel } from './TaskPanel'
-import { Checkbox, TaskMeta, ViewHeader, useDragSensors, useRowLimit, useSameIds, useScrollToSelected, useTaskActions, type ViewProps } from './ui'
+import { Checkbox, TaskMeta, ViewHeader, useDragSensors, useLatest, useRowLimit, useSameIds, useSelectedTask, useTaskActions, type ViewProps } from './ui'
 
 interface RowActions {
   onOpen: (task: Task) => void
   onToggle: (task: Task, done: boolean) => void
 }
 
-// The actions come in a ref, which stays the same while the functions in it
-// are always the newest. So a row is only drawn again when its task changed.
 interface RowProps {
   task: Task
   selected: boolean
@@ -64,10 +62,7 @@ const DoneRow = memo(function DoneRow(props: RowProps) {
 
 export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, onTasksChanged }: ViewProps) {
   const [tasks, setTasks] = useState<Task[]>([])
-  const [selectedId, setSelectedId] = useState<number | null>(null)
-  // The open task for a load that is still on its way.
-  const openId = useRef(selectedId)
-  openId.current = selectedId
+  const { selectedId, setSelectedId, openId } = useSelectedTask(focusTask, tasks.length > 0)
   const [showDone, setShowDone] = useState(true)
   const [newTitle, setNewTitle] = useState('')
   const { update, remove, edits } = useTaskActions(setTasks, onDeleted, onTasksChanged)
@@ -88,11 +83,6 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
       stale = true
     }
   }, [item.id, version])
-
-  useEffect(() => {
-    if (focusTask) setSelectedId(focusTask.taskId)
-  }, [focusTask])
-  useScrollToSelected(selectedId, tasks.length > 0)
 
   const open = useMemo(
     () =>
@@ -131,11 +121,10 @@ export function ListView({ item, version, focusTask, onUpdateItem, onDeleted, on
     api.setTaskOrder(item.id, null, order)
   }
 
-  const actions = useRef<RowActions>(null!)
-  actions.current = {
+  const actions = useLatest<RowActions>({
     onOpen: (task) => setSelectedId(task.id),
     onToggle: (task, isDone) => update(task.id, { done: isDone })
-  }
+  })
   const today = todayIso()
   const rowProps = (task: Task): RowProps => ({ task, selected: task.id === selectedId, today, actions })
 

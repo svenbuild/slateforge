@@ -1,9 +1,9 @@
 import { CircleCheck, Columns3, RotateCcw, Trash2 } from 'lucide-react'
-import { memo, useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { memo, useCallback, useEffect, useState, type RefObject } from 'react'
 import type { ItemType, TrashEntry } from '../../shared/types'
 import { api } from './api'
 import { ItemIcon, TYPE_LABEL } from './icons'
-import { useRowLimit } from './ui'
+import { useLatest, useRowLimit } from './ui'
 
 function describe(entry: TrashEntry): string {
   if (entry.kind === 'item') return TYPE_LABEL[entry.context as ItemType] + (entry.hasContent ? ' with content' : '')
@@ -15,8 +15,6 @@ interface EntryActions {
   onPurge: (entry: TrashEntry) => void
 }
 
-// Only drawn again when its entry changed. The actions come in a ref, which
-// stays the same while the functions in it are always the newest.
 const TrashRow = memo(function TrashRow(props: { entry: TrashEntry; format: Intl.DateTimeFormat; actions: RefObject<EntryActions> }) {
   const { entry, format, actions } = props
   return (
@@ -65,8 +63,7 @@ export function TrashView({ version, onChanged }: { version: number; onChanged: 
     if (window.confirm(`Delete ${what} forever? This cannot be undone.`)) act(api.purge(entry.kind, entry.id))
   }
 
-  const actions = useRef<EntryActions>(null!)
-  actions.current = { onRestore: (entry) => act(api.restore(entry.kind, entry.id)), onPurge: purge }
+  const actions = useLatest<EntryActions>({ onRestore: (entry) => act(api.restore(entry.kind, entry.id)), onPurge: purge })
 
   const empty = (): void => {
     if (window.confirm('Delete everything in the trash forever? This cannot be undone.')) act(api.emptyTrash())
