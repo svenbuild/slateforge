@@ -44,8 +44,8 @@ export interface Search {
   // Must be called when entries, columns or tasks change through this program.
   // Changes of other programs are noticed by the search itself.
   listsChanged: () => void
-  // The same for the text of one entry, or without an id of any entries.
-  textChanged: (itemId?: number) => void
+  // The same for the text of one entry.
+  textChanged: (itemId: number) => void
 }
 
 // Searches in lowercase copies of all titles and texts. They stay in memory
@@ -237,7 +237,6 @@ export function createSearch(prepareStatement: (sql: string) => StatementSync): 
     },
     listsChanged: clearLists,
     textChanged(itemId) {
-      if (itemId === undefined) return clear()
       kept -= texts.get(itemId)?.length ?? 0
       texts.delete(itemId)
     }

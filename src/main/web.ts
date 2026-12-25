@@ -28,7 +28,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon'
 }
 
-export interface WebServerOptions {
+interface WebServerOptions {
   // Folder with the built pages of the app (index.html and assets).
   root: string
   // Runs one API method and returns its result.

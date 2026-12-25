@@ -56,7 +56,6 @@ for (const [side, checkout] of Object.entries(checkouts)) {
   sides.push({ side, page, db, file, ids, store, change: () => (changes += 1) })
 }
 
-const row = (page, title) => page.locator('.sidebar-row:not(.pinned):not(.overlay)').filter({ has: page.getByText(title, { exact: true }) })
 const pinned = (page, title) => page.locator('.sidebar-row.pinned').filter({ has: page.getByText(title, { exact: true }) })
 async function drag(page, from, to, part = 0.5, steps = 6) {
   await from.scrollIntoViewIfNeeded()

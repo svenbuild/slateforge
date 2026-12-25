@@ -191,7 +191,7 @@ export function Checkbox({ checked, onChange, label }: { checked: boolean; onCha
 const DAY_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const DAY_YEAR_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
-export function formatDue(date: string, today: string): string {
+function formatDue(date: string, today: string): string {
   const shifted = (days: number): string => {
     const day = new Date()
     day.setDate(day.getDate() + days)

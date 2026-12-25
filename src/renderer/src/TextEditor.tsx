@@ -349,7 +349,7 @@ export const TextEditor = memo(function TextEditor(props: {
   // Set when the editor would lose text. Then nothing is ever saved.
   const locked = useRef(false)
   const [lossy, setLossy] = useState(false)
-  const protectText = (content: JSONContent | string | null, written = ''): void => {
+  const protectText = (content: JSONContent | string | null, written: string): void => {
     locked.current = props.protect === true && typeof content === 'string' && losesText(written, content)
     setLossy(locked.current)
     editor.setEditable(!props.readOnly && !locked.current)

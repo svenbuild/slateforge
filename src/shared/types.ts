@@ -8,7 +8,6 @@ export const SORT_MODES = ['manual', 'due', 'priority'] as const
 export const THEMES = ['system', 'light', 'dark', 'black'] as const
 export const TRASH_KINDS = ['item', 'column', 'task'] as const
 
-export type EntryType = (typeof ENTRY_TYPES)[number]
 export type ItemType = (typeof ITEM_TYPES)[number]
 export type Priority = (typeof PRIORITIES)[number]
 export type SortMode = (typeof SORT_MODES)[number]
@@ -47,7 +46,7 @@ export interface Task {
   done: boolean
 }
 
-export interface BoardData {
+interface BoardData {
   columns: Column[]
   tasks: Task[]
 }
@@ -117,7 +116,7 @@ export interface FileInfo {
   modified: number
 }
 
-export interface Settings {
+interface Settings {
   theme: Theme
   lastItemId: number | null
   installUpdatesAutomatically: boolean

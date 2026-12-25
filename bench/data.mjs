@@ -1,7 +1,7 @@
 // Fills a database with made-up entries for the benchmarks. The same seed
 // always gives the same data.
 
-export const SIZES = {
+const SIZES = {
   // Only for quick checks.
   small: { folders: 14, boards: 8, lists: 12, notes: 30, pages: 20, tasks: 400, bigTasks: 260, trash: 40 },
   // Someone who uses the app every day for some months.
@@ -28,7 +28,7 @@ const WORDS = (
   'photo music ticket hotel train answer question idea problem fix build deploy server client memory index search folder'
 ).split(' ')
 
-export function makeText(random, count) {
+function makeText(random, count) {
   const words = []
   for (let i = 0; i < count; i += 1) words.push(WORDS[Math.floor(random() * WORDS.length)])
   return words.join(' ')
@@ -37,7 +37,7 @@ export function makeText(random, count) {
 const paragraph = (text) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
 
 // A note as the editor stores it, with headings, paragraphs and lists.
-export function makeNote(random, blocks) {
+function makeNote(random, blocks) {
   const content = []
   const lines = []
   for (let i = 0; i < blocks; i += 1) {
@@ -59,7 +59,7 @@ export function makeNote(random, blocks) {
 }
 
 // A report page as an agent writes it.
-export function makePage(random, rows) {
+function makePage(random, rows) {
   const parts = [`<h1>${makeText(random, 3)}</h1><p>${makeText(random, 40)}</p>`]
   parts.push('<style>:root { --accent: #2ec4b6; } h1 { font-size: 40px }</style>')
   parts.push('<table><thead><tr><th>Name</th><th>Value</th><th>Comment</th></tr></thead><tbody>')
@@ -71,7 +71,7 @@ export function makePage(random, rows) {
 }
 
 // A report in Markdown with one small table per section, as an agent writes it.
-export function makeReport(random, sections) {
+function makeReport(random, sections) {
   const parts = [`# ${makeText(random, 3)}`]
   for (let i = 0; i < sections; i += 1) {
     parts.push(`## ${makeText(random, 3)}`, makeText(random, 40), `| Name | Value | State | Comment |\n| --- | --- | --- | --- |`)
@@ -92,9 +92,9 @@ function dayFromToday(offset) {
 }
 
 // Returns the ids of the entries that the benchmarks open.
-export function fillDatabase(db, sizeName, seed = 42) {
+export function fillDatabase(db, sizeName) {
   const size = SIZES[sizeName]
-  const random = randomFrom(seed)
+  const random = randomFrom(42)
   const pick = (list) => list[Math.floor(random() * list.length)]
   const item = db.prepare(
     `INSERT INTO items (parent_id, type, title, position, collapsed, pinned, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -177,5 +177,5 @@ export function fillDatabase(db, sizeName, seed = 42) {
   const trashItem = db.prepare('UPDATE items SET deleted_at = ? WHERE id = ?')
   for (let i = 0; i < size.trash; i += 1) trashItem.run(nextTime(), addItem(null, 'list', `Deleted ${i} ${makeText(random, 3)}`))
   db.exec('COMMIT')
-  return { bigList, bigBoard, smallList, bigNote, smallNote, bigPage, report, markdown, someFolder: folders[0].id }
+  return { bigList, bigBoard, smallList, smallNote, bigPage, report, markdown }
 }

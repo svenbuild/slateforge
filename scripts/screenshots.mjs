@@ -791,7 +791,6 @@ try {
   await row('gone.md').waitFor()
 
   const galleryDir = join(outDir, 'gallery')
-  mkdirSync(galleryDir, { recursive: true })
   const resize = async (width, height) => {
     await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height])
     await page.waitForTimeout(300)

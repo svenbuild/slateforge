@@ -42,7 +42,6 @@ app.whenReady().then(async () => {
   const outDir = join(__dirname, '..', 'build')
   mkdirSync(outDir, { recursive: true })
   writeFileSync(join(outDir, 'icon.ico'), Buffer.concat([header, ...images]))
-  writeFileSync(join(outDir, 'icon.png'), images[images.length - 1])
-  console.log('wrote build/icon.ico and build/icon.png')
+  console.log('wrote build/icon.ico')
   app.quit()
 })

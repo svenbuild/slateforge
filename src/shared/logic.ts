@@ -59,7 +59,7 @@ export function keepTypedTitle(old: readonly Task[], loaded: readonly Task[], op
 
 // ---- sidebar tree ----
 
-export interface TreeRow {
+interface TreeRow {
   item: Item
   depth: number
 }
