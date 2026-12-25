@@ -434,8 +434,10 @@ try {
   check((await frame.locator('h1').innerText()).startsWith('WEEKLY SUMMARY'), 'the page shows its HTML in the house style')
   check((await frame.locator('#by-script').innerText()) === 'filled in by a script', 'scripts inside a page run')
   check((await frame.locator('body').evaluate(() => Boolean(window.api) || window.parent === window)) === false, 'but a page script has no line to the app')
-  // Catch the call that would open the real browser during this test.
-  await app.evaluate(({ shell }) => {
+  // Say yes to the question about the link, and catch the call that would open
+  // the real browser during this test.
+  await app.evaluate(({ dialog, shell }) => {
+    dialog.showMessageBox = async () => ({ response: 0 })
     shell.openExternal = async (url) => {
       globalThis.openedUrl = url
     }
@@ -622,7 +624,7 @@ try {
   await page.keyboard.type('!')
   await page.waitForTimeout(900)
   const afterEdit = readFileSync(mdFile, 'utf8')
-  check(afterEdit.includes('# Changed outside!') && afterEdit.includes('| Apples | 12 |') && afterEdit.includes('Pears') && afterEdit.includes('Text after the table.'), 'editing keeps the table in the file')
+  check(afterEdit.includes('# Changed outside!') && /\| Apples \| 12 +\|/.test(afterEdit) && afterEdit.includes('Pears') && afterEdit.includes('Text after the table.'), 'editing keeps the table in the file')
   await shot('file-markdown')
 
   // drag the right edge of the first column to make it wider
