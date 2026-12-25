@@ -19,6 +19,10 @@
   "build": {
     "appId": "com.slateforge.app",
     "npmRebuild": false,
+    "electronLanguages": [
+      "en-GB",
+      "en-US"
+    ],
     "directories": {
       "output": "dist"
     },
