@@ -237,11 +237,11 @@ describe('makeSnippet', () => {
   })
 
   it('does not add marks when the whole text fits', () => {
-    expect(makeSnippet('find me here', 'me')).toEqual({ before: 'find ', match: 'me', after: ' here' })
+    expect(makeSnippet('find me here', 'me', 40)).toEqual({ before: 'find ', match: 'me', after: ' here' })
   })
 
   it('collapses line breaks', () => {
-    expect(makeSnippet('one\n\ntwo   three', 'two')).toEqual({ before: 'one ', match: 'two', after: ' three' })
+    expect(makeSnippet('one\n\ntwo   three', 'two', 40)).toEqual({ before: 'one ', match: 'two', after: ' three' })
   })
 
   it('returns the start of the text without a match', () => {

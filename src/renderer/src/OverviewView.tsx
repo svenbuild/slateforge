@@ -1,17 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { todayIso, treeRows } from '../../shared/logic'
+import { dateInDays, todayIso, treeRows } from '../../shared/logic'
 import { ENTRY_TYPES, type Item, type ItemType, type Progress, type Task } from '../../shared/types'
 import { api } from './api'
 import { ItemIcon, TYPE_LABEL } from './icons'
 import { Checkbox, TaskMeta, useRowLimit } from './ui'
 
 const DAYS_AHEAD = 7
-
-function dateInDays(days: number): string {
-  const day = new Date()
-  day.setDate(day.getDate() + days)
-  return todayIso(day)
-}
 
 // The folders an item is in, from the outside in, like "Work / Projects".
 function folderPath(itemOf: Map<number, Item>, item: Item): string {
@@ -104,10 +98,10 @@ export function OverviewView(props: {
   // All boards and lists in the order of the sidebar, also those in collapsed folders.
   const taskHolders = useMemo(
     () =>
-      treeRows(items.map((item) => ({ ...item, collapsed: false })))
-        .map((row) => itemOf.get(row.item.id) as Item)
+      treeRows(items, true)
+        .map((row) => row.item)
         .filter((item) => item.type === 'board' || item.type === 'list'),
-    [items, itemOf]
+    [items]
   )
   const actions = useRef<RowActions>(null!)
   actions.current = { onOpen: props.onOpen, onComplete: complete }

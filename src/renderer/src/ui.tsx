@@ -1,7 +1,7 @@
 import { PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { Check, ExternalLink, Flag } from 'lucide-react'
 import { startTransition, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import { makeSnippet, todayIso } from '../../shared/logic'
+import { dateInDays, makeSnippet } from '../../shared/logic'
 import type { Item, ItemPatch, Task, TaskPatch, Theme, TrashKind } from '../../shared/types'
 import { api, inBrowser } from './api'
 import { ItemIcon } from './icons'
@@ -192,14 +192,9 @@ const DAY_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'nume
 const DAY_YEAR_FORMAT = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
 function formatDue(date: string, today: string): string {
-  const shifted = (days: number): string => {
-    const day = new Date()
-    day.setDate(day.getDate() + days)
-    return todayIso(day)
-  }
   if (date === today) return 'Today'
-  if (date === shifted(1)) return 'Tomorrow'
-  if (date === shifted(-1)) return 'Yesterday'
+  if (date === dateInDays(1)) return 'Tomorrow'
+  if (date === dateInDays(-1)) return 'Yesterday'
   const [year, month, day] = date.split('-').map(Number)
   const sameYear = year === new Date().getFullYear()
   return (sameYear ? DAY_FORMAT : DAY_YEAR_FORMAT).format(Date.UTC(year, month - 1, day))

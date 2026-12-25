@@ -16,7 +16,7 @@ import {
   type TrashEntry,
   type TrashKind
 } from '../shared/types'
-import { createSearch } from './search'
+import { ACTIVE_IN_ENTRY, createSearch } from './search'
 
 // The part of the API that only needs the database.
 export type Store = Omit<
@@ -176,8 +176,6 @@ export const MIGRATIONS = [
   `
 ]
 
-// A task counts as active when the task, its entry and its column are not in the trash.
-const ACTIVE_IN_ENTRY = 't.deleted_at IS NULL AND (t.column_id IS NULL OR c.deleted_at IS NULL)'
 const ACTIVE_TASKS = `
   FROM tasks t
   JOIN live_items i ON i.id = t.item_id

@@ -107,7 +107,7 @@ export function parseArguments(words: string[]): unknown[] {
 
 function tree(store: Store): string {
   const open = new Map(store.listProgress().map((entry) => [entry.itemId, entry.total - entry.done]))
-  const rows = treeRows(store.listItems().map((item) => ({ ...item, collapsed: false })))
+  const rows = treeRows(store.listItems(), true)
   if (rows.length === 0) return '(empty)'
   return rows
     .map(({ item, depth }) => {

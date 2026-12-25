@@ -76,14 +76,14 @@ function childrenByFolder(items: readonly Item[]): Map<number | null, Item[]> {
 }
 
 // The sidebar as a flat list from top to bottom. The content of collapsed
-// folders is left out.
-export function treeRows(items: readonly Item[]): TreeRow[] {
+// folders is left out, unless `unfolded` asks for everything.
+export function treeRows(items: readonly Item[], unfolded = false): TreeRow[] {
   const children = childrenByFolder(items)
   const rows: TreeRow[] = []
   const add = (parentId: number | null, depth: number): void => {
     for (const item of children.get(parentId) ?? []) {
       rows.push({ item, depth })
-      if (!item.collapsed) add(item.id, depth + 1)
+      if (unfolded || !item.collapsed) add(item.id, depth + 1)
     }
   }
   add(null, 0)
@@ -159,7 +159,7 @@ export function sortTasks(tasks: readonly Task[], mode: SortMode): Task[] {
 
 // Cuts a short piece of text around the first match of `query` (case-insensitive).
 // Without a match the start of the text is returned.
-export function makeSnippet(text: string, query: string, radius = 40): Snippet {
+export function makeSnippet(text: string, query: string, radius: number): Snippet {
   const flat = text.replace(/\s+/g, ' ').trim()
   const needle = query.replace(/\s+/g, ' ').trim()
   const index = needle === '' ? -1 : flat.toLowerCase().indexOf(needle.toLowerCase())
@@ -224,6 +224,12 @@ export function todayIso(now = new Date()): string {
   const month = String(now.getMonth() + 1).padStart(2, '0')
   const day = String(now.getDate()).padStart(2, '0')
   return `${now.getFullYear()}-${month}-${day}`
+}
+
+export function dateInDays(days: number): string {
+  const day = new Date()
+  day.setDate(day.getDate() + days)
+  return todayIso(day)
 }
 
 // The line about updates in the settings.

@@ -17,6 +17,10 @@ const SNIPPET_RADIUS = 40
 // Letters to look at on both sides of a match. Usually far more than needed.
 const NEAR = 400
 
+// A task is active when the task and its column are not in the trash. Its entry
+// has to be checked as well.
+export const ACTIVE_IN_ENTRY = 't.deleted_at IS NULL AND (t.column_id IS NULL OR c.deleted_at IS NULL)'
+
 // Table with the search text of an entry. The other types only have a title.
 const TEXT_TABLES: Partial<Record<ItemType, string>> = { note: 'notes', page: 'pages' }
 
@@ -134,7 +138,7 @@ export function createSearch(prepareStatement: (sql: string) => StatementSync): 
     const rows = prepareStatement(
       `SELECT t.id, t.item_id, t.title, t.description, t.updated_at
        FROM tasks t LEFT JOIN columns c ON c.id = t.column_id
-       WHERE t.id > ? AND t.deleted_at IS NULL AND (t.column_id IS NULL OR c.deleted_at IS NULL)
+       WHERE t.id > ? AND ${ACTIVE_IN_ENTRY}
        ORDER BY t.id LIMIT ?`
     ).all(tasks.at(-1)?.id ?? 0, TASKS_AT_ONCE)
     for (const row of rows) {

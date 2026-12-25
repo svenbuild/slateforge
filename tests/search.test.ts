@@ -102,7 +102,7 @@ describe('texts that the search keeps', () => {
       store.setNoteMarkdown(note.id, text)
       for (const query of ['garden', 'garden plan', 'plan\ngarden', 'ärger', '(new)', 'a+b', 'n p', 'x']) {
         const matches = text.toLowerCase().includes(query.toLowerCase())
-        const expected = matches ? [makeSnippet(text, query)] : []
+        const expected = matches ? [makeSnippet(text, query, 40)] : []
         expect(store.search(query).map((result) => result.snippet)).toEqual(expected)
         if (expected[0]?.before.startsWith('…')) cut += 1
       }
