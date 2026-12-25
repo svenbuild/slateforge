@@ -17,7 +17,6 @@
   --segment: #3a3c46;
   --selected: rgba(139, 124, 246, 0.18);
   --accent: #9586f6;
-  --accent-strong: #7a69f2;
   /* Backgrounds with white text on them. Darker than the text colors so the
      text keeps a contrast of at least 4.5:1. */
   --accent-fill: #6a5ae8;
@@ -52,12 +51,8 @@
     --segment: #ffffff;
     --selected: rgba(109, 91, 217, 0.12);
     --accent: #6d5bd9;
-    --accent-strong: #5d4bc9;
     --accent-fill: #6d5bd9;
     --accent-fill-hover: #5d4bc9;
-    --danger-fill: #d13b48;
-    --danger-fill-hover: #bd2f3c;
-    --on-accent: #ffffff;
     --danger: #c92f3c;
     --warning: #94600a;
     --info: #2a66c4;
@@ -188,13 +183,13 @@ kbd {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--border-strong);
-  background-clip: content-box;
+  background-color: var(--border-strong);
 }
 
 /* ---- shared pieces ---- */
 
-.icon-button {
+.icon-button,
+.icon-grid button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -205,18 +200,19 @@ kbd {
   flex-shrink: 0;
 }
 
-.icon-button:disabled,
 .ghost-button:disabled {
   opacity: 0.4;
   pointer-events: none;
 }
 
-.icon-button:hover {
+.icon-button:hover,
+.icon-grid button:hover {
   background: var(--hover);
   color: var(--text);
 }
 
-.icon-button.active {
+.icon-button.active,
+.icon-grid button.active {
   background: var(--selected);
   color: var(--accent);
 }
@@ -278,7 +274,9 @@ kbd {
   color: var(--text-faint);
 }
 
-.inline-text {
+.inline-text,
+.trash-title,
+.progress-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -288,7 +286,6 @@ kbd {
   min-width: 0;
   width: 100%;
   padding: 1px 5px;
-  font: inherit;
 }
 
 .check {
@@ -324,16 +321,13 @@ kbd {
   white-space: nowrap;
 }
 
-.pill.priority-high {
+.pill.priority-high,
+.pill.overdue {
   color: var(--danger);
 }
 
 .pill.priority-low {
   color: var(--info);
-}
-
-.pill.overdue {
-  color: var(--danger);
 }
 
 .task-meta {
@@ -425,7 +419,7 @@ kbd {
   letter-spacing: 0.2px;
 }
 
-.titlebar .search-button {
+.search-button {
   position: absolute;
   left: 50%;
   top: 6px;
@@ -433,14 +427,27 @@ kbd {
   min-width: 190px;
   transform: translateX(-50%);
   -webkit-app-region: no-drag;
-}
-
-.main {
-  flex: 1;
-  min-width: 0;
   display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-muted);
 }
 
+.search-button:hover {
+  border-color: var(--border-strong);
+}
+
+.search-button kbd {
+  margin-left: auto;
+}
+
+.main,
 .view-with-panel {
   flex: 1;
   min-width: 0;
@@ -500,6 +507,7 @@ kbd {
 .trash-body,
 .overview-body,
 .settings-body {
+  max-width: var(--content-width);
   scrollbar-gutter: stable;
 }
 
@@ -528,28 +536,6 @@ kbd {
 }
 
 .sidebar-tools .icon-button:first-of-type {
-  margin-left: auto;
-}
-
-.search-button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  height: 26px;
-  padding: 0 8px;
-  font-size: 13px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text-muted);
-}
-
-.search-button:hover {
-  border-color: var(--border-strong);
-}
-
-.search-button kbd {
   margin-left: auto;
 }
 
@@ -692,10 +678,6 @@ kbd {
   z-index: 29;
 }
 
-.new-menu {
-  width: 228px;
-}
-
 /* ---- HTML pages ---- */
 
 .page-frame {
@@ -816,22 +798,8 @@ kbd {
 }
 
 .icon-grid button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 26px;
+  width: auto;
   border-radius: 5px;
-  color: var(--text-muted);
-}
-
-.icon-grid button:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.icon-grid button.active {
-  background: var(--selected);
-  color: var(--accent);
 }
 
 .color-row {
@@ -853,10 +821,6 @@ kbd {
 }
 
 /* ---- lists ---- */
-
-.list-body {
-  max-width: var(--content-width);
-}
 
 .task-row {
   display: flex;
@@ -891,12 +855,10 @@ kbd {
 }
 
 /* Checkbox and chips sit on the first line of a title that wraps. */
-.task-row .check {
-  margin-top: 1px;
-}
-
+.task-row .check,
 .task-row .task-meta,
-.task-row .entry-chip {
+.task-row .entry-chip,
+.card .check {
   margin-top: 1px;
 }
 
@@ -990,11 +952,13 @@ kbd {
   border-radius: 10px;
 }
 
-.column.dragging {
+.column.dragging,
+.card.dragging {
   opacity: 0.35;
 }
 
-.column.overlay {
+.column.overlay,
+.card.overlay {
   box-shadow: var(--shadow);
   cursor: grabbing;
 }
@@ -1056,19 +1020,6 @@ kbd {
 
 .card.selected {
   border-color: var(--accent);
-}
-
-.card.dragging {
-  opacity: 0.35;
-}
-
-.card.overlay {
-  box-shadow: var(--shadow);
-  cursor: grabbing;
-}
-
-.card .check {
-  margin-top: 1px;
 }
 
 .card-text {
@@ -1525,10 +1476,6 @@ kbd {
 
 /* ---- settings and trash ---- */
 
-.settings-body {
-  max-width: var(--content-width);
-}
-
 .settings-body section {
   padding: 18px 0;
   border-bottom: 1px solid var(--border);
@@ -1613,10 +1560,6 @@ kbd {
   user-select: text;
 }
 
-.trash-body {
-  max-width: var(--content-width);
-}
-
 .trash-list li {
   display: flex;
   align-items: center;
@@ -1632,12 +1575,6 @@ kbd {
   flex-direction: column;
 }
 
-.trash-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .trash-context {
   font-size: 12.5px;
   color: var(--text-faint);
@@ -1649,10 +1586,6 @@ kbd {
 }
 
 /* ---- overview ---- */
-
-.overview-body {
-  max-width: var(--content-width);
-}
 
 .overview-body section {
   padding: 6px 0 22px;
@@ -1709,9 +1642,6 @@ kbd {
 .progress-title {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .progress-path {
