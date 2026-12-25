@@ -27,20 +27,21 @@ const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(don
 
 // The tests mostly wait for the look once a second, so they wait together.
 // `expect` comes from the test itself, because the shared one does not know which test runs.
-it.concurrent('does not tell about its own changes', async ({ expect, onTestFinished }) => {
-  const { file, app, own } = places[0]
+it.concurrent('does not tell about its own changes, but about a later one of another program', async ({ expect, onTestFinished }) => {
+  const { file, app, tool, own } = places[0]
   let calls = 0
   onTestFinished(watchData(app, file, () => (calls += 1)))
   own.createItem('list', 'Own list', null)
   await wait(1200)
   expect(calls).toBe(0)
+  tool.createItem('list', 'From the tool', null)
+  await expect.poll(() => calls, { timeout: 3000 }).toBe(1)
 })
 
 it.concurrent('tells once about a change of another program', async ({ expect, onTestFinished }) => {
-  const { file, app, tool, own } = places[1]
+  const { file, app, tool } = places[1]
   let calls = 0
   onTestFinished(watchData(app, file, () => (calls += 1)))
-  own.createItem('list', 'Own list', null)
   tool.createItem('list', 'From the tool', null)
   await expect.poll(() => calls, { timeout: 3000 }).toBe(1)
   await wait(1200)
