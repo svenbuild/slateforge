@@ -536,3 +536,114 @@ describe('settings and statistics', () => {
     expect(store.getStats()).toEqual({ boards: 1, lists: 1, notes: 1, pages: 0, tasks: 2, openTasks: 1 })
   })
 })
+
+describe('a command that fails in the middle', () => {
+  // Everything that is stored.
+  const stored = (db: DatabaseSync): unknown =>
+    ['items', 'columns', 'tasks', 'notes', 'pages', 'files', 'settings'].map((table) => db.prepare(`SELECT * FROM ${table}`).all())
+
+  // The condition stops the last write of the command, so earlier ones have to be undone.
+  const cases: [name: string, stop: string, prepare: (store: Store) => () => unknown][] = [
+    ['createItem', 'INSERT ON columns WHEN NEW.position = 2', (store) => () => store.createItem('board', 'New', null)],
+    ['createNote', 'UPDATE OF updated_at ON items', (store) => () => store.createNote('New', null, 'text')],
+    ['createPage', 'UPDATE OF updated_at ON items', (store) => () => store.createPage('New', null, '<p>text</p>')],
+    ['createFile', 'UPDATE ON files', (store) => () => store.createFile('plan.md', null)],
+    [
+      'setItemOrder',
+      "UPDATE OF position ON items WHEN NEW.title = 'A'",
+      (store) => {
+        const ids = ['A', 'B', 'C'].map((name) => store.createItem('list', name, null).id)
+        return () => store.setItemOrder(null, ids.toReversed())
+      }
+    ],
+    [
+      'deleteItem',
+      'UPDATE OF deleted_at ON items',
+      (store) => {
+        const folder = store.createItem('folder', 'Folder', null)
+        store.createItem('list', 'Inside', folder.id)
+        return () => store.deleteItem(folder.id, true)
+      }
+    ],
+    [
+      'setColumnOrder',
+      "UPDATE OF position ON columns WHEN NEW.title = 'To do'",
+      (store) => {
+        const board = store.createItem('board', 'Board', null)
+        const ids = store.getBoard(board.id).columns.map((column) => column.id)
+        return () => store.setColumnOrder(board.id, ids.toReversed())
+      }
+    ],
+    [
+      'setTaskOrder',
+      "UPDATE OF position ON tasks WHEN NEW.title = 'A'",
+      (store) => {
+        const list = store.createItem('list', 'List', null)
+        const ids = ['A', 'B', 'C'].map((name) => store.createTask(list.id, null, name).id)
+        return () => store.setTaskOrder(list.id, null, ids.toReversed())
+      }
+    ],
+    [
+      'saveNote',
+      'UPDATE OF updated_at ON items',
+      (store) => {
+        const note = store.createNote('Note', null, 'before')
+        return () => store.saveNote(note.id, '{}', 'after')
+      }
+    ],
+    [
+      'setNoteMarkdown',
+      'UPDATE OF updated_at ON items',
+      (store) => {
+        const note = store.createNote('Note', null, 'before')
+        return () => store.setNoteMarkdown(note.id, 'after')
+      }
+    ],
+    [
+      'savePage',
+      'UPDATE OF updated_at ON items',
+      (store) => {
+        const page = store.createPage('Page', null, 'before')
+        return () => store.savePage(page.id, 'after')
+      }
+    ],
+    [
+      'emptyTrash',
+      'DELETE ON tasks',
+      (store) => {
+        const list = store.createItem('list', 'List', null)
+        store.deleteTask(store.createTask(list.id, null, 'Task').id)
+        store.deleteItem(store.createItem('list', 'Old', null).id, false)
+        return () => store.emptyTrash()
+      }
+    ]
+  ]
+
+  it.each(cases)('changes nothing: %s', (_name, stop, prepare) => {
+    const db = openDatabase(':memory:')
+    const store = createStore(db)
+    const command = prepare(store)
+    const before = stored(db)
+    db.exec(`CREATE TRIGGER stop BEFORE ${stop} BEGIN SELECT RAISE(ABORT, 'stopped'); END`)
+    expect(command).toThrow('stopped')
+    expect(stored(db)).toEqual(before)
+    // Nothing is left open, and the same command works once nothing stops it.
+    expect(db.isTransaction).toBe(false)
+    db.exec('DROP TRIGGER stop')
+    command()
+    expect(stored(db)).not.toEqual(before)
+  })
+
+  it('leaves no new entry when its text is refused', () => {
+    const db = openDatabase(':memory:')
+    const store = createStore(db)
+    const before = stored(db)
+    const tooLong = 'a'.repeat(20_000_001)
+    expect(() => store.createNote('Note', null, tooLong)).toThrow('Invalid text')
+    expect(() => store.createPage('Page', null, tooLong)).toThrow('Invalid text')
+    expect(() => store.createNote('Note', null, 5 as unknown as string)).toThrow('Invalid text')
+    expect(stored(db)).toEqual(before)
+    // The search does not know them either.
+    expect(store.search('Note')).toEqual([])
+  })
+})
