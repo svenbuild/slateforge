@@ -1,0 +1,37 @@
+name: Setup
+description: Node and the packages of package-lock.json, on Windows
+
+inputs:
+  node-version:
+    description: Major version of Node
+    default: '26'
+
+runs:
+  using: composite
+  steps:
+    # Keeps the installed packages, not the npm downloads: installing took longer
+    # than all checks together. The key names every file that npm ci depends on.
+    # It is saved at the end of the job and only if every check passed.
+    - id: packages
+      uses: actions/cache@v4
+      with:
+        path: node_modules
+        key: node_modules-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc') }}
+    # setup-node needs about 10 s more, because it also unpacks npm. Without kept
+    # packages, or if this download fails, setup-node does it.
+    - id: node
+      if: steps.packages.outputs.cache-hit == 'true'
+      continue-on-error: true
+      shell: bash
+      run: |
+        mkdir "$RUNNER_TEMP/node"
+        curl -fsSL --retry 2 -o "$RUNNER_TEMP/node/node.exe" https://nodejs.org/dist/latest-v${{ inputs.node-version }}.x/win-x64/node.exe
+        "$RUNNER_TEMP/node/node.exe" --version
+        echo "$RUNNER_TEMP\\node" >> "$GITHUB_PATH"
+    - if: steps.node.outcome != 'success'
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+    - if: steps.packages.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
